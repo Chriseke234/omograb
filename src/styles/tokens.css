@@ -1,0 +1,54 @@
+/* ============================================================================
+ * OMOGRAB Design System Tokens
+ * Neo-Brutalist Visual World + Impeccable Craft Floor + Emil Kowalski Motion
+ * ============================================================================ */
+
+:root {
+  /* Palette */
+  --bg-canvas: #f7f5ee;
+  --bg-surface: #ffffff;
+  --bg-subtle: #ece8dc;
+  --bg-ink: #111111;
+
+  --ink-primary: #111111;
+  --ink-secondary: #45423b;
+  --ink-muted: #69645a;
+  --ink-inverse: #f7f5ee;
+
+  --accent-lime: #c8ff00;
+  --accent-lime-hover: #b8ec00;
+  --accent-cobalt: #2554ff;
+  --accent-cobalt-tint: #e8eeff;
+  --accent-amber: #ffb800;
+  --accent-amber-tint: #fff4d1;
+  --accent-vermilion: #ff3b30;
+  --accent-vermilion-tint: #ffe5e3;
+  --accent-mint: #16a34a;
+  --accent-mint-tint: #dcfce7;
+
+  /* Structural Borders & Earned Neo-Brutalist Hard Shadows */
+  --border-width: 2px;
+  --border-color: #111111;
+  --radius-none: 0px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --shadow-hard: 4px 4px 0px #111111;
+  --shadow-hard-sm: 2px 2px 0px #111111;
+  --shadow-hard-active: 1px 1px 0px #111111;
+
+  /* Typography */
+  --font-display: var(--font-space-grotesk), "Space Grotesk", sans-serif;
+  --font-sans: var(--font-plus-jakarta), "Plus Jakarta Sans", sans-serif;
+  --font-mono: var(--font-jetbrains-mono), "JetBrains Mono", monospace;
+
+  /* Emil Kowalski Motion Curves & Durations */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+
+  --dur-press: 120ms;
+  --dur-fast: 160ms;
+  --dur-ui: 220ms;
+  --dur-drawer: 280ms;
+  --dur-toast: 360ms;
+}
