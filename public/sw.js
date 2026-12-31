@@ -1,4 +1,4 @@
-const CACHE_NAME = "omograb-pwa-v1";
+const CACHE_NAME = "omograb-pwa-v2";
 const APP_SHELL_ASSETS = [
   "/",
   "/manifest.webmanifest",

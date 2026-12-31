@@ -4,6 +4,7 @@ import React from "react";
 import Link from "next/link";
 import {
   ArrowLeftIcon,
+  BrandLogoIcon,
   CheckIcon,
   ShieldIcon,
 } from "@/components/icons/Icons";
@@ -58,9 +59,10 @@ export function AuthSplitShell({
             href="/"
             className="inline-flex items-center gap-2.5 no-underline text-[var(--ink-inverse)]"
           >
-            <span className="w-10 h-10 bg-[var(--accent-lime)] text-[var(--ink-primary)] border-2 border-[var(--border-color)] shadow-[3px_3px_0_#000000] flex items-center justify-center font-black text-base tracking-tighter">
-              OG
-            </span>
+            <BrandLogoIcon
+              size={42}
+              className="shrink-0 drop-shadow-[3px_3px_0_#000000]"
+            />
             <div>
               <div className="font-bold text-xl leading-none tracking-tight font-[var(--font-display)]">
                 OMOGRAB
@@ -118,9 +120,10 @@ export function AuthSplitShell({
             href="/"
             className="lg:hidden inline-flex items-center gap-2 no-underline text-[var(--ink-primary)]"
           >
-            <span className="w-8 h-8 bg-[var(--accent-lime)] border-2 border-[var(--border-color)] shadow-[2px_2px_0_#111111] flex items-center justify-center font-black text-xs">
-              OG
-            </span>
+            <BrandLogoIcon
+              size={32}
+              className="shrink-0 drop-shadow-[2px_2px_0_#111111]"
+            />
             <span className="font-bold text-sm font-[var(--font-display)]">
               OMOGRAB
             </span>

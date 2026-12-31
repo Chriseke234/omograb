@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   BoltIcon,
+  BrandLogoIcon,
   CloseIcon,
   LayersIcon,
   LinkPlugIcon,
@@ -136,9 +137,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <aside className="hidden lg:flex lg:flex-col lg:w-[248px] lg:shrink-0 border-r-2 border-[var(--border-color)] bg-[var(--bg-surface)] sticky top-0 h-dvh">
         <div className="p-5 border-b-2 border-[var(--border-color)] flex items-center justify-between gap-2">
           <Link href="/" className="flex items-center gap-2.5 no-underline text-inherit">
-            <span className="w-9 h-9 bg-[var(--accent-lime)] border-2 border-[var(--border-color)] shadow-[2px_2px_0_#111111] flex items-center justify-center font-black text-base tracking-tighter">
-              OG
-            </span>
+            <BrandLogoIcon
+              size={38}
+              className="shrink-0 drop-shadow-[2px_2px_0_#111111]"
+            />
             <div>
               <div className="font-bold text-lg leading-none tracking-tight font-[var(--font-display)]">
                 OMOGRAB
@@ -222,9 +224,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <MenuIcon size={18} />
           </button>
           <Link href="/" className="flex items-center gap-2 no-underline text-inherit">
-            <span className="w-8 h-8 bg-[var(--accent-lime)] border-2 border-[var(--border-color)] shadow-[2px_2px_0_#111111] flex items-center justify-center font-black text-sm">
-              OG
-            </span>
+            <BrandLogoIcon
+              size={34}
+              className="shrink-0 drop-shadow-[2px_2px_0_#111111]"
+            />
             <span className="font-bold text-base tracking-tight font-[var(--font-display)]">
               OMOGRAB
             </span>
@@ -273,7 +276,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between pb-3 border-b-2 border-[var(--border-color)]">
-              <span className="font-bold text-base">OMOGRAB</span>
+              <div className="flex items-center gap-2">
+                <BrandLogoIcon size={28} className="shrink-0" />
+                <span className="font-bold text-base">OMOGRAB</span>
+              </div>
               <button
                 type="button"
                 onClick={() => setDrawerOpen(false)}

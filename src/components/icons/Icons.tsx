@@ -285,3 +285,47 @@ export function ArrowRightIcon(props: IconProps) {
     </BaseIcon>
   );
 }
+
+/**
+ * OMOGRAB Brand Emblem — Circular "O" ring with centered grab/download bolt
+ * on Acid Lime (#C8FF2E) with Ink Black (#111111) strokes.
+ */
+export function BrandLogoIcon({ size = 36, className = "" }: IconProps) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 512 512"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      className={className}
+      aria-hidden="true"
+    >
+      <rect
+        x="24"
+        y="24"
+        width="464"
+        height="464"
+        rx="96"
+        fill="#C8FF2E"
+        stroke="#111111"
+        strokeWidth="32"
+      />
+      <circle
+        cx="256"
+        cy="256"
+        r="146"
+        fill="none"
+        stroke="#111111"
+        strokeWidth="44"
+      />
+      <path
+        d="M274 146 L204 264 H254 L228 366 L316 240 H264 L274 146 Z"
+        fill="#111111"
+        stroke="#C8FF2E"
+        strokeWidth="10"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
