@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /**
- * Allowed hostnames for authorised media metadata/oEmbed resolution.
+ * Allowed hostnames for media metadata & video resolution.
  * Prevents Server-Side Request Forgery (SSRF) against internal or arbitrary hosts.
  */
 const ALLOWED_MEDIA_HOSTS = new Set([
@@ -14,6 +14,21 @@ const ALLOWED_MEDIA_HOSTS = new Set([
   "unsplash.com",
   "www.unsplash.com",
   "images.unsplash.com",
+  "twitter.com",
+  "www.twitter.com",
+  "mobile.twitter.com",
+  "x.com",
+  "www.x.com",
+  "facebook.com",
+  "www.facebook.com",
+  "m.facebook.com",
+  "web.facebook.com",
+  "fb.watch",
+  "pinterest.com",
+  "www.pinterest.com",
+  "in.pinterest.com",
+  "uk.pinterest.com",
+  "pin.it",
 ]);
 
 const PRIVATE_IP_PATTERNS = [
@@ -29,21 +44,37 @@ const PRIVATE_IP_PATTERNS = [
   /^fe80:/i,
 ];
 
+const ALLOWED_DOWNLOAD_CDN_PATTERNS = [
+  /^video\.twimg\.com$/i,
+  /^pbs\.twimg\.com$/i,
+  /^[a-z0-9-]+\.pinimg\.com$/i,
+  /^v\.pinimg\.com$/i,
+  /^[a-z0-9.-]+\.fbcdn\.net$/i,
+];
+
+export type MediaProvider =
+  | "youtube"
+  | "vimeo"
+  | "unsplash"
+  | "twitter"
+  | "facebook"
+  | "pinterest";
+
 export function validateAuthorisedMediaUrl(rawUrl: string): {
   valid: boolean;
   url?: URL;
-  provider?: "youtube" | "vimeo" | "unsplash";
+  provider?: MediaProvider;
   error?: string;
 } {
   let parsed: URL;
   try {
     parsed = new URL(rawUrl.trim());
   } catch {
-    return { valid: false, error: "Enter a valid https:// media URL." };
+    return { valid: false, error: "Enter a valid https:// media link." };
   }
 
   if (parsed.protocol !== "https:") {
-    return { valid: false, error: "Only HTTPS URLs are permitted." };
+    return { valid: false, error: "Only HTTPS links are supported." };
   }
 
   const host = parsed.hostname.toLowerCase();
@@ -52,7 +83,7 @@ export function validateAuthorisedMediaUrl(rawUrl: string): {
     if (pattern.test(host)) {
       return {
         valid: false,
-        error: "Private or local network hosts are blocked for security.",
+        error: "Local or private network addresses are not allowed.",
       };
     }
   }
@@ -61,7 +92,7 @@ export function validateAuthorisedMediaUrl(rawUrl: string): {
     return {
       valid: false,
       error:
-        "Host is not in the authorised integration allowlist (YouTube, Vimeo, Unsplash).",
+        "Supported links: Twitter/X, Facebook, Pinterest, YouTube, Vimeo, and Unsplash.",
     };
   }
 
@@ -71,7 +102,53 @@ export function validateAuthorisedMediaUrl(rawUrl: string): {
   if (host.includes("vimeo")) {
     return { valid: true, url: parsed, provider: "vimeo" };
   }
+  if (host === "x.com" || host === "www.x.com" || host.includes("twitter.com")) {
+    return { valid: true, url: parsed, provider: "twitter" };
+  }
+  if (host.includes("facebook.com") || host === "fb.watch") {
+    return { valid: true, url: parsed, provider: "facebook" };
+  }
+  if (host.includes("pinterest.com") || host === "pin.it") {
+    return { valid: true, url: parsed, provider: "pinterest" };
+  }
   return { valid: true, url: parsed, provider: "unsplash" };
+}
+
+/**
+ * Validates direct media CDN URLs before streaming them through /api/media/download.
+ */
+export function validateDownloadMediaUrl(rawUrl: string): {
+  valid: boolean;
+  url?: URL;
+  error?: string;
+} {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl.trim());
+  } catch {
+    return { valid: false, error: "Invalid media download URL." };
+  }
+
+  if (parsed.protocol !== "https:") {
+    return { valid: false, error: "Only HTTPS media URLs can be downloaded." };
+  }
+
+  const host = parsed.hostname.toLowerCase();
+  for (const pattern of PRIVATE_IP_PATTERNS) {
+    if (pattern.test(host)) {
+      return { valid: false, error: "Blocked private host." };
+    }
+  }
+
+  const allowed = ALLOWED_DOWNLOAD_CDN_PATTERNS.some((rx) => rx.test(host));
+  if (!allowed) {
+    return {
+      valid: false,
+      error: "Media host is not an allowed video CDN.",
+    };
+  }
+
+  return { valid: true, url: parsed };
 }
 
 export const ResolveMediaRequestSchema = z.object({

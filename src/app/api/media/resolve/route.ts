@@ -3,6 +3,11 @@ import {
   ResolveMediaRequestSchema,
   validateAuthorisedMediaUrl,
 } from "@/lib/validation/security";
+import {
+  resolveFacebookVideo,
+  resolvePinterestVideo,
+  resolveTwitterVideo,
+} from "@/server/media/social-resolver";
 import { checkRateLimit, getClientIdentifier } from "@/server/rate-limit";
 
 interface UnsplashPhotoItem {
@@ -199,6 +204,57 @@ export async function POST(request: Request) {
   const check = validateAuthorisedMediaUrl(url);
   if (!check.valid || !check.url) {
     return NextResponse.json({ error: check.error }, { status: 400 });
+  }
+
+  if (check.provider === "twitter") {
+    try {
+      const result = await resolveTwitterVideo(check.url);
+      return NextResponse.json(result);
+    } catch (err) {
+      return NextResponse.json(
+        {
+          error:
+            err instanceof Error
+              ? err.message
+              : "Could not resolve Twitter/X video.",
+        },
+        { status: 422 }
+      );
+    }
+  }
+
+  if (check.provider === "pinterest") {
+    try {
+      const result = await resolvePinterestVideo(check.url);
+      return NextResponse.json(result);
+    } catch (err) {
+      return NextResponse.json(
+        {
+          error:
+            err instanceof Error
+              ? err.message
+              : "Could not resolve Pinterest video.",
+        },
+        { status: 422 }
+      );
+    }
+  }
+
+  if (check.provider === "facebook") {
+    try {
+      const result = await resolveFacebookVideo(check.url);
+      return NextResponse.json(result);
+    } catch (err) {
+      return NextResponse.json(
+        {
+          error:
+            err instanceof Error
+              ? err.message
+              : "Could not resolve Facebook video.",
+        },
+        { status: 422 }
+      );
+    }
   }
 
   if (check.provider === "youtube") {

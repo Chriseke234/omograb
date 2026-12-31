@@ -1,0 +1,87 @@
+import { NextResponse } from "next/server";
+import { validateDownloadMediaUrl } from "@/lib/validation/security";
+import { checkRateLimit, getClientIdentifier } from "@/server/rate-limit";
+
+/**
+ * Streams validated public MP4 files from Twitter/X, Pinterest, and Facebook CDNs
+ * with Content-Disposition: attachment so browsers download directly.
+ */
+export async function GET(request: Request) {
+  const rl = checkRateLimit(
+    `media_download:${getClientIdentifier(request)}`,
+    30,
+    60_000
+  );
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { error: "Too many download requests. Please wait a moment." },
+      { status: 429 }
+    );
+  }
+
+  const { searchParams } = new URL(request.url);
+  const rawUrl = searchParams.get("url") || "";
+  const rawFilename = searchParams.get("filename") || "omograb-video.mp4";
+
+  const check = validateDownloadMediaUrl(rawUrl);
+  if (!check.valid || !check.url) {
+    return NextResponse.json(
+      { error: check.error || "Invalid download link." },
+      { status: 400 }
+    );
+  }
+
+  const safeFilename =
+    rawFilename.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 80) ||
+    "omograb-video.mp4";
+
+  try {
+    const upstream = await fetch(check.url.toString(), {
+      headers: {
+        "User-Agent":
+          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+      },
+    });
+
+    if (!upstream.ok || !upstream.body) {
+      return NextResponse.json(
+        { error: "Video stream could not be fetched from source." },
+        { status: 502 }
+      );
+    }
+
+    const contentType =
+      upstream.headers.get("content-type") || "video/mp4";
+    if (
+      !contentType.startsWith("video/") &&
+      !contentType.startsWith("application/octet-stream")
+    ) {
+      return NextResponse.json(
+        { error: "Source URL did not return a downloadable video stream." },
+        { status: 422 }
+      );
+    }
+
+    const headers = new Headers();
+    headers.set("Content-Type", contentType);
+    headers.set(
+      "Content-Disposition",
+      `attachment; filename="${safeFilename}"`
+    );
+    const contentLength = upstream.headers.get("content-length");
+    if (contentLength) {
+      headers.set("Content-Length", contentLength);
+    }
+    headers.set("Cache-Control", "private, max-age=300");
+
+    return new NextResponse(upstream.body, {
+      status: 200,
+      headers,
+    });
+  } catch {
+    return NextResponse.json(
+      { error: "Network error while streaming video." },
+      { status: 502 }
+    );
+  }
+}

@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import {
+  DownloadIcon,
   FilmIcon,
   ImageIcon,
   InfoIcon,
@@ -14,14 +15,16 @@ import { ImageTool } from "@/components/quick-tools/ImageTool";
 import { VideoTool } from "@/components/quick-tools/VideoTool";
 import { AudioTool } from "@/components/quick-tools/AudioTool";
 import { InspectorTool } from "@/components/quick-tools/InspectorTool";
+import { SocialVideoDownloader } from "@/components/integrations/SocialVideoDownloader";
 
-type QuickToolKey = "image" | "video" | "audio" | "inspect";
+type QuickToolKey = "download" | "image" | "video" | "audio" | "inspect";
 
 const TOOL_TABS: {
   key: QuickToolKey;
   label: string;
   icon: React.ComponentType<{ size?: number }>;
 }[] = [
+  { key: "download", label: "Video Download", icon: DownloadIcon },
   { key: "image", label: "Image Convert", icon: ImageIcon },
   { key: "video", label: "Video Trim & Frame", icon: FilmIcon },
   { key: "audio", label: "Audio Extract & WAV", icon: WaveformIcon },
@@ -29,18 +32,17 @@ const TOOL_TABS: {
 ];
 
 export function QuickToolsWorkbench() {
-  const [activeTool, setActiveTool] = useState<QuickToolKey>("image");
+  const [activeTool, setActiveTool] = useState<QuickToolKey>("download");
 
   return (
     <div className="space-y-6">
-      {/* Header Bar — No kicker/eyebrow above heading (Impeccable rule) */}
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-5 border-b-2 border-[var(--border-color)]">
         <div className="space-y-1.5">
           <h1 className="text-2xl sm:text-3xl lg:text-4xl font-bold tracking-tight">
             Quick Tools
           </h1>
           <p className="text-sm sm:text-base text-[var(--ink-secondary)]">
-            Convert images, trim videos, extract audio, and inspect media files in seconds.
+            Download videos from Twitter/X, Facebook, and Pinterest, convert images, trim clips, and extract audio in seconds.
           </p>
         </div>
 
@@ -62,7 +64,7 @@ export function QuickToolsWorkbench() {
         </div>
       </div>
 
-      {/* High-Frequency Tool Switcher — Instant switch (Emil Kowalski frequency gate) */}
+      {/* High-Frequency Tool Switcher — Instant switch */}
       <div
         role="tablist"
         aria-label="Quick Media Tools"
@@ -94,6 +96,7 @@ export function QuickToolsWorkbench() {
 
       {/* Active Tool Surface */}
       <div>
+        {activeTool === "download" && <SocialVideoDownloader />}
         {activeTool === "image" && <ImageTool />}
         {activeTool === "video" && <VideoTool />}
         {activeTool === "audio" && <AudioTool />}
