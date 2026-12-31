@@ -1,12 +1,30 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { AppShell } from "@/components/layout/AppShell";
+import { PwaRegister } from "@/components/pwa/PwaRegister";
 import { ToastProvider } from "@/components/ui/ToastProvider";
 
 export const metadata: Metadata = {
   title: "OMOGRAB — All-in-One Media Utility Platform | ChrisBuilds",
   description:
     "Convert images, trim videos, extract audio, find highlight clips, and design graphics in Creative Studio.",
+  applicationName: "OMOGRAB",
+  manifest: "/manifest.webmanifest",
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "default",
+    title: "OMOGRAB",
+  },
+  icons: {
+    icon: [
+      { url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
+      { url: "/icons/icon-512.png", sizes: "512x512", type: "image/png" },
+      { url: "/icons/icon.svg", type: "image/svg+xml" },
+    ],
+    apple: [
+      { url: "/icons/apple-touch-icon.png", sizes: "180x180", type: "image/png" },
+    ],
+  },
 };
 
 export const viewport: Viewport = {
@@ -35,6 +53,7 @@ export default function RootLayout({
         <link rel="stylesheet" href={GOOGLE_FONTS_HREF} />
       </head>
       <body>
+        <PwaRegister />
         <ToastProvider>
           <AppShell>{children}</AppShell>
         </ToastProvider>

@@ -45,6 +45,8 @@ function formatProviderName(provider: string): string {
   if (provider.includes("twitter")) return "Twitter / X";
   if (provider.includes("facebook")) return "Facebook";
   if (provider.includes("pinterest")) return "Pinterest";
+  if (provider.includes("reddit")) return "Reddit";
+  if (provider.includes("instagram")) return "Instagram";
   if (provider.includes("youtube")) return "YouTube";
   if (provider.includes("vimeo")) return "Vimeo";
   if (provider.includes("unsplash")) return "Unsplash";
@@ -233,11 +235,13 @@ export function SocialVideoDownloader() {
           <Badge tone="lime">Twitter / X</Badge>
           <Badge tone="cobalt">Facebook</Badge>
           <Badge tone="vermilion">Pinterest</Badge>
+          <Badge tone="amber">Reddit</Badge>
+          <Badge tone="mint">Instagram</Badge>
         </div>
       </div>
 
       <p className="text-xs sm:text-sm text-[var(--ink-secondary)]">
-        Paste a public Twitter/X, Facebook, or Pinterest video link to fetch and download directly to your phone or computer.
+        Paste a public Twitter/X, Facebook, Pinterest, Reddit, or Instagram video link to fetch and download directly to your phone or computer.
       </p>
 
       <form
@@ -249,7 +253,7 @@ export function SocialVideoDownloader() {
           required
           value={mediaUrl}
           onChange={(e) => setMediaUrl(e.target.value)}
-          placeholder="https://x.com/.../status/...  |  https://facebook.com/...  |  https://pinterest.com/pin/..."
+          placeholder="https://x.com/... | https://reddit.com/r/... | https://instagram.com/reel/... | https://facebook.com/..."
           className="flex-1 min-h-[44px] px-3.5 bg-[var(--bg-surface)] border-2 border-[var(--border-color)] rounded-[4px] text-sm"
         />
         <Button type="submit" variant="primary" disabled={loading}>

@@ -35,6 +35,19 @@ const ALLOWED_MEDIA_HOSTS = new Set([
   "in.pinterest.com",
   "uk.pinterest.com",
   "pin.it",
+  "reddit.com",
+  "www.reddit.com",
+  "old.reddit.com",
+  "new.reddit.com",
+  "m.reddit.com",
+  "np.reddit.com",
+  "redd.it",
+  "v.redd.it",
+  "instagram.com",
+  "www.instagram.com",
+  "m.instagram.com",
+  "instagr.am",
+  "www.instagr.am",
 ]);
 
 const PRIVATE_IP_PATTERNS = [
@@ -56,6 +69,11 @@ const ALLOWED_DOWNLOAD_CDN_PATTERNS = [
   /^[a-z0-9-]+\.pinimg\.com$/i,
   /^v\.pinimg\.com$/i,
   /^[a-z0-9.-]+\.fbcdn\.net$/i,
+  /^[a-z0-9.-]+\.cdninstagram\.com$/i,
+  /^v\.redd\.it$/i,
+  /^[a-z0-9.-]+\.redd\.it$/i,
+  /^[a-z0-9.-]+\.redditmedia\.com$/i,
+  /^[a-z0-9.-]+\.redditstatic\.com$/i,
   /^images\.unsplash\.com$/i,
 ];
 
@@ -65,7 +83,9 @@ export type MediaProvider =
   | "unsplash"
   | "twitter"
   | "facebook"
-  | "pinterest";
+  | "pinterest"
+  | "reddit"
+  | "instagram";
 
 export function validateAuthorisedMediaUrl(rawUrl: string): {
   valid: boolean;
@@ -99,7 +119,7 @@ export function validateAuthorisedMediaUrl(rawUrl: string): {
     return {
       valid: false,
       error:
-        "Supported links: Twitter/X, Facebook, Pinterest, YouTube, Vimeo, and Unsplash.",
+        "Supported links: Twitter/X, Facebook, Pinterest, Reddit, Instagram, YouTube, Vimeo, and Unsplash.",
     };
   }
 
@@ -123,6 +143,12 @@ export function validateAuthorisedMediaUrl(rawUrl: string): {
   }
   if (host.includes("pinterest.com") || host === "pin.it") {
     return { valid: true, url: parsed, provider: "pinterest" };
+  }
+  if (host.includes("reddit.com") || host === "redd.it" || host === "v.redd.it") {
+    return { valid: true, url: parsed, provider: "reddit" };
+  }
+  if (host.includes("instagram.com") || host.includes("instagr.am")) {
+    return { valid: true, url: parsed, provider: "instagram" };
   }
   return { valid: true, url: parsed, provider: "unsplash" };
 }

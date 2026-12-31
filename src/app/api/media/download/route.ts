@@ -3,7 +3,7 @@ import { validateDownloadMediaUrl } from "@/lib/validation/security";
 import { checkRateLimit, getClientIdentifier } from "@/server/rate-limit";
 
 /**
- * Streams validated public MP4 files from Twitter/X, Pinterest, and Facebook CDNs
+ * Streams validated public MP4 files from Twitter/X, Pinterest, Facebook, Reddit, and Instagram CDNs
  * with Content-Disposition: attachment so browsers download directly.
  */
 export async function GET(request: Request) {
@@ -41,8 +41,17 @@ export async function GET(request: Request) {
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
       Accept: "*/*",
     };
-    if (check.url.hostname.toLowerCase().endsWith(".fbcdn.net")) {
+    const downloadHost = check.url.hostname.toLowerCase();
+    if (downloadHost.endsWith(".fbcdn.net")) {
       upstreamHeaders.Referer = "https://www.facebook.com/";
+    } else if (downloadHost.endsWith(".cdninstagram.com")) {
+      upstreamHeaders.Referer = "https://www.instagram.com/";
+    } else if (
+      downloadHost === "v.redd.it" ||
+      downloadHost.endsWith(".redd.it") ||
+      downloadHost.endsWith(".redditmedia.com")
+    ) {
+      upstreamHeaders.Referer = "https://www.reddit.com/";
     }
 
     const upstream = await fetch(check.url.toString(), {

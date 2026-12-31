@@ -5,7 +5,9 @@ import {
 } from "@/lib/validation/security";
 import {
   resolveFacebookVideo,
+  resolveInstagramVideo,
   resolvePinterestVideo,
+  resolveRedditVideo,
   resolveTwitterVideo,
 } from "@/server/media/social-resolver";
 import { checkRateLimit, getClientIdentifier } from "@/server/rate-limit";
@@ -286,6 +288,40 @@ export async function POST(request: Request) {
             err instanceof Error
               ? err.message
               : "Could not resolve Facebook video.",
+        },
+        { status: 422 }
+      );
+    }
+  }
+
+  if (check.provider === "reddit") {
+    try {
+      const result = await resolveRedditVideo(check.url);
+      return NextResponse.json(result);
+    } catch (err) {
+      return NextResponse.json(
+        {
+          error:
+            err instanceof Error
+              ? err.message
+              : "Could not resolve Reddit video.",
+        },
+        { status: 422 }
+      );
+    }
+  }
+
+  if (check.provider === "instagram") {
+    try {
+      const result = await resolveInstagramVideo(check.url);
+      return NextResponse.json(result);
+    } catch (err) {
+      return NextResponse.json(
+        {
+          error:
+            err instanceof Error
+              ? err.message
+              : "Could not resolve Instagram video.",
         },
         { status: 422 }
       );

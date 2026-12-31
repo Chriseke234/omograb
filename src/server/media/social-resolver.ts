@@ -1,5 +1,5 @@
 /**
- * Server-side public video resolver for Twitter/X, Facebook, and Pinterest.
+ * Server-side public video resolver for Twitter/X, Facebook, Pinterest, Reddit, and Instagram.
  * Extracts publicly accessible MP4 streams and thumbnails without pretending
  * private or login-gated posts can be downloaded.
  */
@@ -10,10 +10,11 @@ export interface VideoDownloadOption {
   format: "mp4";
   directUrl: string;
   downloadUrl: string;
+  height?: number;
 }
 
 export interface SocialVideoResult {
-  provider: "twitter" | "facebook" | "pinterest";
+  provider: "twitter" | "facebook" | "pinterest" | "reddit" | "instagram";
   title: string;
   authorName: string;
   thumbnailUrl: string;
@@ -513,6 +514,546 @@ export async function resolveFacebookVideo(
     note:
       downloadOptions.length === 0
         ? "This Facebook video is private, age-restricted, or requires login so a public MP4 stream is not available."
+        : undefined,
+  };
+}
+
+interface RedditPostData {
+  title?: string;
+  author?: string;
+  subreddit_name_prefixed?: string;
+  thumbnail?: string;
+  url?: string;
+  secure_media?: {
+    reddit_video?: {
+      fallback_url?: string;
+      height?: number;
+      width?: number;
+    };
+  };
+  media?: {
+    reddit_video?: {
+      fallback_url?: string;
+      height?: number;
+      width?: number;
+    };
+  };
+  preview?: {
+    images?: Array<{ source?: { url?: string } }>;
+    reddit_video_preview?: {
+      fallback_url?: string;
+      height?: number;
+      width?: number;
+    };
+  };
+  crosspost_parent_list?: RedditPostData[];
+}
+
+/**
+ * Probes standard v.redd.it quality variants (1080p, 720p, 480p) alongside the primary fallback URL.
+ */
+async function probeRedditQualityVariants(
+  fallbackUrl: string,
+  primaryHeight?: number
+): Promise<Array<{ url: string; quality: string; height: number }>> {
+  const results: Array<{ url: string; quality: string; height: number }> = [];
+  const baseMatch = fallbackUrl.match(
+    /^(https:\/\/v\.redd\.it\/[a-zA-Z0-9_-]+\/)(DASH|CMAF)_(\d+)\.mp4/i
+  );
+
+  if (baseMatch) {
+    const [, base, prefix, primaryResStr] = baseMatch;
+    const primaryRes = Number(primaryResStr) || primaryHeight || 720;
+    const targetHeights = [1080, 720, 480].filter((h) => h <= Math.max(primaryRes, 720));
+    if (!targetHeights.includes(primaryRes)) {
+      targetHeights.unshift(primaryRes);
+    }
+
+    const checks = await Promise.all(
+      targetHeights.map(async (h) => {
+        if (h === primaryRes) {
+          return { url: fallbackUrl, quality: `${h}p`, height: h };
+        }
+        const candidateUrl = `${base}${prefix}_${h}.mp4`;
+        try {
+          const head = await fetch(candidateUrl, {
+            method: "HEAD",
+            headers: { "User-Agent": BROWSER_HEADERS["User-Agent"] },
+            signal: AbortSignal.timeout(2500),
+          });
+          if (head.ok) {
+            return { url: candidateUrl, quality: `${h}p`, height: h };
+          }
+        } catch {
+          // Variant not available
+        }
+        return null;
+      })
+    );
+
+    for (const item of checks) {
+      if (item) results.push(item);
+    }
+  }
+
+  if (results.length === 0) {
+    const inferredHeight = primaryHeight && primaryHeight > 0 ? primaryHeight : 720;
+    results.push({
+      url: fallbackUrl,
+      quality: `${inferredHeight}p`,
+      height: inferredHeight,
+    });
+  }
+
+  return results.sort((a, b) => b.height - a.height);
+}
+
+export async function resolveRedditVideo(
+  url: URL
+): Promise<SocialVideoResult> {
+  // Follow short links (redd.it, /s/..., v.redd.it) to obtain canonical Reddit post URL
+  let canonicalUrl = url;
+  const host = url.hostname.toLowerCase();
+  if (
+    host === "redd.it" ||
+    host === "v.redd.it" ||
+    url.pathname.includes("/s/")
+  ) {
+    const redirectRes = await fetch(url.toString(), {
+      headers: BROWSER_HEADERS,
+      redirect: "follow",
+      cache: "no-store",
+    });
+    if (redirectRes.url) {
+      const resolved = new URL(redirectRes.url);
+      if (
+        !resolved.hostname.toLowerCase().includes("reddit.com") &&
+        !resolved.hostname.toLowerCase().includes("redd.it")
+      ) {
+        throw new Error("Redirected link is not a valid Reddit page.");
+      }
+      canonicalUrl = resolved;
+    }
+  }
+
+  const cleanPath = canonicalUrl.pathname.replace(/\/+$/, "");
+  const jsonEndpoints = [
+    `https://www.reddit.com${cleanPath}.json?raw_json=1`,
+    `https://old.reddit.com${cleanPath}.json?raw_json=1`,
+  ];
+
+  let post: RedditPostData | null = null;
+
+  for (const endpoint of jsonEndpoints) {
+    try {
+      const res = await fetch(endpoint, {
+        headers: {
+          "User-Agent": "Mozilla/5.0 (compatible; OmograbMediaResolver/1.0)",
+          Accept: "application/json",
+        },
+        cache: "no-store",
+      });
+      if (!res.ok) continue;
+      const json = (await res.json()) as
+        | Array<{ data?: { children?: Array<{ data?: RedditPostData }> } }>
+        | { data?: { children?: Array<{ data?: RedditPostData }> } };
+
+      const listing = Array.isArray(json) ? json[0] : json;
+      const candidate = listing?.data?.children?.[0]?.data;
+      if (candidate) {
+        post = candidate;
+        break;
+      }
+    } catch {
+      // Try next endpoint
+    }
+  }
+
+  if (!post) {
+    // Fallback: inspect HTML meta tags
+    const htmlRes = await fetch(canonicalUrl.toString(), {
+      headers: BROWSER_HEADERS,
+      redirect: "follow",
+      cache: "no-store",
+    });
+    if (!htmlRes.ok) {
+      throw new Error(
+        "Could not load this Reddit post. It may be private, removed, or quarantined."
+      );
+    }
+    const html = await htmlRes.text();
+    const title = extractMetaContent(html, "og:title") || "Reddit Video";
+    const poster = extractMetaContent(html, "og:image") || "";
+    const vReddMatch = html.match(
+      /https:\/\/v\.redd\.it\/[a-zA-Z0-9_-]+\/(?:DASH|CMAF)_\d+\.mp4[^"'\s<>]*/i
+    );
+
+    const downloadOptions: VideoDownloadOption[] = vReddMatch?.[0]
+      ? [
+          {
+            label: "Download MP4 (HD)",
+            quality: "720p",
+            format: "mp4",
+            directUrl: unescapeJsonUrl(vReddMatch[0]),
+            downloadUrl: buildProxyUrl(unescapeJsonUrl(vReddMatch[0]), "reddit-video"),
+            height: 720,
+          },
+        ]
+      : [];
+
+    return {
+      provider: "reddit",
+      title: title.slice(0, 120),
+      authorName: "Reddit Post",
+      thumbnailUrl: poster,
+      sourceUrl: canonicalUrl.toString(),
+      downloadOptions,
+      note:
+        downloadOptions.length === 0
+          ? "No downloadable Reddit video stream was found on this post."
+          : undefined,
+    };
+  }
+
+  // Unwrap crosspost media if present
+  const mediaSource =
+    post.secure_media?.reddit_video ||
+    post.media?.reddit_video ||
+    post.preview?.reddit_video_preview ||
+    post.crosspost_parent_list?.[0]?.secure_media?.reddit_video ||
+    post.crosspost_parent_list?.[0]?.media?.reddit_video ||
+    post.crosspost_parent_list?.[0]?.preview?.reddit_video_preview;
+
+  const title = (post.title || "Reddit Video").slice(0, 120);
+  const authorParts = [
+    post.author ? `u/${post.author}` : null,
+    post.subreddit_name_prefixed || null,
+  ].filter(Boolean);
+  const authorName = authorParts.length > 0 ? authorParts.join(" · ") : "Reddit";
+
+  const rawThumb =
+    post.preview?.images?.[0]?.source?.url ||
+    (post.thumbnail && post.thumbnail.startsWith("https://")
+      ? post.thumbnail
+      : "");
+  const thumbnailUrl = rawThumb ? unescapeJsonUrl(rawThumb) : "";
+
+  const downloadOptions: VideoDownloadOption[] = [];
+  if (mediaSource?.fallback_url) {
+    const cleanFallback = unescapeJsonUrl(mediaSource.fallback_url);
+    const variants = await probeRedditQualityVariants(
+      cleanFallback,
+      mediaSource.height
+    );
+    const seen = new Set<string>();
+    for (const v of variants) {
+      if (seen.has(v.url)) continue;
+      seen.add(v.url);
+      downloadOptions.push({
+        label: `Download MP4 (${v.quality})`,
+        quality: v.quality,
+        format: "mp4",
+        directUrl: v.url,
+        downloadUrl: buildProxyUrl(v.url, `reddit-${v.quality}`),
+        height: v.height,
+      });
+    }
+  }
+
+  return {
+    provider: "reddit",
+    title,
+    authorName,
+    thumbnailUrl,
+    sourceUrl: canonicalUrl.toString(),
+    downloadOptions,
+    note:
+      downloadOptions.length === 0
+        ? "This Reddit post does not contain a hosted Reddit video (it may be an image, text post, or external link)."
+        : undefined,
+  };
+}
+
+function extractInstagramShortcode(url: URL): string | null {
+  const match = url.pathname.match(/\/(?:reel|reels|p|tv)\/([A-Za-z0-9_-]+)/i);
+  return match?.[1] || null;
+}
+
+function extractInstagramStreamsFromHtml(html: string): {
+  title: string | null;
+  author: string | null;
+  poster: string | null;
+  candidates: Array<{ url: string; quality: string; height?: number }>;
+} {
+  const normalized = html.replace(/&quot;/g, '"');
+  const title =
+    extractMetaContent(html, "og:title") ||
+    extractMetaContent(html, "twitter:title") ||
+    null;
+  const poster =
+    extractMetaContent(html, "og:image") ||
+    extractMetaContent(html, "twitter:image") ||
+    null;
+
+  let author: string | null = null;
+  const userMatch = normalized.match(/"username"\s*:\s*"([A-Za-z0-9._]+)"/);
+  if (userMatch?.[1]) {
+    author = `@${userMatch[1]}`;
+  }
+
+  const candidates: Array<{ url: string; quality: string; height?: number }> = [];
+
+  // 1. Direct video_url JSON properties
+  const videoUrlRegex = /"video_url"\s*:\s*"(https:[^"]+)"/gi;
+  let m: RegExpExecArray | null;
+  while ((m = videoUrlRegex.exec(normalized)) !== null) {
+    const decoded = decodeFbUrl(m[1]);
+    if (decoded.startsWith("https://")) {
+      candidates.push({ url: decoded, quality: "1080p HD", height: 1080 });
+    }
+  }
+
+  // 2. video_versions array entries with width/height/url
+  const versionRegex =
+    /"width"\s*:\s*(\d+)\s*,\s*"height"\s*:\s*(\d+)\s*,\s*"url"\s*:\s*"(https:[^"]+)"/gi;
+  while ((m = versionRegex.exec(normalized)) !== null) {
+    const w = Number(m[1]);
+    const h = Number(m[2]);
+    const decoded = decodeFbUrl(m[3]);
+    if (decoded.startsWith("https://")) {
+      const shortSide = Math.min(w, h) || 720;
+      candidates.push({
+        url: decoded,
+        quality: `${w}x${h}`,
+        height: shortSide,
+      });
+    }
+  }
+
+  // 3. og:video / <video src="...">
+  const ogVideo =
+    extractMetaContent(html, "og:video:secure_url") ||
+    extractMetaContent(html, "og:video");
+  if (ogVideo && ogVideo.startsWith("https://")) {
+    candidates.push({ url: decodeFbUrl(ogVideo), quality: "720p HD", height: 720 });
+  }
+
+  const videoTagMatch = html.match(/<video[^>]+src=["'](https:\/\/[^"']+)["']/i);
+  if (videoTagMatch?.[1]) {
+    candidates.push({
+      url: decodeFbUrl(videoTagMatch[1]),
+      quality: "720p HD",
+      height: 720,
+    });
+  }
+
+  return { title, author, poster, candidates };
+}
+
+export async function resolveInstagramVideo(
+  url: URL
+): Promise<SocialVideoResult> {
+  let finalUrl = url;
+  let shortcode = extractInstagramShortcode(url);
+
+  // Follow redirects for share links or instagr.am short links
+  if (!shortcode) {
+    const redirectRes = await fetch(url.toString(), {
+      headers: FB_DOCUMENT_HEADERS,
+      redirect: "follow",
+      cache: "no-store",
+    });
+    if (redirectRes.url) {
+      const resolved = new URL(redirectRes.url);
+      if (
+        !resolved.hostname.toLowerCase().includes("instagram.com") &&
+        !resolved.hostname.toLowerCase().includes("instagr.am")
+      ) {
+        throw new Error("Redirected link is not a valid Instagram page.");
+      }
+      finalUrl = resolved;
+      shortcode = extractInstagramShortcode(resolved);
+    }
+  }
+
+  if (!shortcode) {
+    throw new Error(
+      "Could not find a post or reel ID in this Instagram link. Paste a direct post or reel URL (e.g. https://www.instagram.com/reel/...)."
+    );
+  }
+
+  let bestTitle = "Instagram Video";
+  let bestAuthor = "Instagram Creator";
+  let bestPoster = "";
+  const allCandidates: Array<{ url: string; quality: string; height?: number }> = [];
+
+  // Strategy 1: Instagram public GraphQL shortcode query
+  try {
+    const gqlUrl = new URL("https://www.instagram.com/graphql/query/");
+    gqlUrl.searchParams.set("doc_id", "8845758582119845");
+    gqlUrl.searchParams.set(
+      "variables",
+      JSON.stringify({ shortcode })
+    );
+
+    const gqlRes = await fetch(gqlUrl.toString(), {
+      headers: {
+        "User-Agent": BROWSER_HEADERS["User-Agent"],
+        Accept: "*/*",
+        "X-IG-App-ID": "936619743392459",
+        "X-Requested-With": "XMLHttpRequest",
+        Referer: `https://www.instagram.com/reel/${shortcode}/`,
+      },
+      cache: "no-store",
+    });
+
+    if (gqlRes.ok) {
+      const payload = (await gqlRes.json()) as {
+        data?: {
+          xdt_shortcode_media?: {
+            video_url?: string;
+            display_url?: string;
+            dimensions?: { width?: number; height?: number };
+            owner?: { username?: string; full_name?: string };
+            edge_media_to_caption?: {
+              edges?: Array<{ node?: { text?: string } }>;
+            };
+            edge_sidecar_to_children?: {
+              edges?: Array<{
+                node?: {
+                  is_video?: boolean;
+                  video_url?: string;
+                  display_url?: string;
+                };
+              }>;
+            };
+          };
+        };
+      };
+
+      const media = payload?.data?.xdt_shortcode_media;
+      if (media) {
+        const caption = media.edge_media_to_caption?.edges?.[0]?.node?.text;
+        if (caption) bestTitle = caption.slice(0, 120);
+        if (media.owner?.username) {
+          bestAuthor = media.owner.full_name
+            ? `${media.owner.full_name} (@${media.owner.username})`
+            : `@${media.owner.username}`;
+        }
+        if (media.display_url) bestPoster = media.display_url;
+
+        if (media.video_url) {
+          const h = media.dimensions?.height && media.dimensions?.width
+            ? Math.min(media.dimensions.width, media.dimensions.height)
+            : 1080;
+          allCandidates.push({
+            url: media.video_url,
+            quality: `${h}p HD`,
+            height: h,
+          });
+        }
+
+        // Handle carousel posts containing videos
+        for (const edge of media.edge_sidecar_to_children?.edges || []) {
+          if (edge.node?.is_video && edge.node.video_url) {
+            allCandidates.push({
+              url: edge.node.video_url,
+              quality: "720p HD",
+              height: 720,
+            });
+            if (!bestPoster && edge.node.display_url) {
+              bestPoster = edge.node.display_url;
+            }
+          }
+        }
+      }
+    }
+  } catch {
+    // Continue to Strategy 2
+  }
+
+  // Strategy 2: Official Instagram public embed page
+  if (allCandidates.length === 0) {
+    try {
+      const embedUrl = `https://www.instagram.com/p/${shortcode}/embed/captioned/`;
+      const embedRes = await fetch(embedUrl, {
+        headers: FB_DOCUMENT_HEADERS,
+        redirect: "follow",
+        cache: "no-store",
+      });
+      if (embedRes.ok) {
+        const html = await embedRes.text();
+        const extracted = extractInstagramStreamsFromHtml(html);
+        if (bestTitle === "Instagram Video" && extracted.title) {
+          bestTitle = extracted.title;
+        }
+        if (bestAuthor === "Instagram Creator" && extracted.author) {
+          bestAuthor = extracted.author;
+        }
+        if (!bestPoster && extracted.poster) {
+          bestPoster = extracted.poster;
+        }
+        allCandidates.push(...extracted.candidates);
+      }
+    } catch {
+      // Continue to Strategy 3
+    }
+  }
+
+  // Strategy 3: Direct Instagram reel/post page HTML
+  if (allCandidates.length === 0) {
+    try {
+      const pageRes = await fetch(finalUrl.toString(), {
+        headers: FB_DOCUMENT_HEADERS,
+        redirect: "follow",
+        cache: "no-store",
+      });
+      if (pageRes.ok) {
+        const html = await pageRes.text();
+        const extracted = extractInstagramStreamsFromHtml(html);
+        if (bestTitle === "Instagram Video" && extracted.title) {
+          bestTitle = extracted.title;
+        }
+        if (bestAuthor === "Instagram Creator" && extracted.author) {
+          bestAuthor = extracted.author;
+        }
+        if (!bestPoster && extracted.poster) {
+          bestPoster = extracted.poster;
+        }
+        allCandidates.push(...extracted.candidates);
+      }
+    } catch {
+      // Handled gracefully below
+    }
+  }
+
+  const seen = new Set<string>();
+  const downloadOptions: VideoDownloadOption[] = allCandidates
+    .sort((a, b) => (b.height || 720) - (a.height || 720))
+    .filter((c) => {
+      if (!c.url.startsWith("https://") || seen.has(c.url)) return false;
+      seen.add(c.url);
+      return true;
+    })
+    .map((c) => ({
+      label: `Download MP4 (${c.quality})`,
+      quality: c.quality,
+      format: "mp4",
+      directUrl: c.url,
+      downloadUrl: buildProxyUrl(c.url, `instagram-${shortcode}-${c.quality}`),
+      height: c.height,
+    }));
+
+  return {
+    provider: "instagram",
+    title: bestTitle.slice(0, 120),
+    authorName: bestAuthor,
+    thumbnailUrl: bestPoster,
+    sourceUrl: finalUrl.toString(),
+    downloadOptions,
+    note:
+      downloadOptions.length === 0
+        ? "This Instagram post is private, photo-only, or login-gated so a public MP4 stream is not available."
         : undefined,
   };
 }

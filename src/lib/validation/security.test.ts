@@ -40,6 +40,22 @@ describe("SSRF & Media URL Validators", () => {
     ).toMatchObject({ valid: true, provider: "pinterest" });
 
     expect(
+      validateAuthorisedMediaUrl("https://www.reddit.com/r/videos/comments/abc123/demo_clip/")
+    ).toMatchObject({ valid: true, provider: "reddit" });
+
+    expect(
+      validateAuthorisedMediaUrl("https://redd.it/abc123")
+    ).toMatchObject({ valid: true, provider: "reddit" });
+
+    expect(
+      validateAuthorisedMediaUrl("https://www.instagram.com/reel/Cx12345abc/")
+    ).toMatchObject({ valid: true, provider: "instagram" });
+
+    expect(
+      validateAuthorisedMediaUrl("https://instagr.am/p/Cx12345abc/")
+    ).toMatchObject({ valid: true, provider: "instagram" });
+
+    expect(
       validateAuthorisedMediaUrl("https://www.youtube.com/watch?v=dQw4w9WgXcQ")
     ).toMatchObject({ valid: true, provider: "youtube" });
 
@@ -83,6 +99,12 @@ describe("SSRF & Media URL Validators", () => {
     ).toBe(true);
     expect(
       validateDownloadMediaUrl("https://video.xx.fbcdn.net/v/t42/demo.mp4").valid
+    ).toBe(true);
+    expect(
+      validateDownloadMediaUrl("https://v.redd.it/abc123xyz/DASH_720.mp4").valid
+    ).toBe(true);
+    expect(
+      validateDownloadMediaUrl("https://scontent.cdninstagram.com/v/t50/demo.mp4").valid
     ).toBe(true);
     expect(
       validateDownloadMediaUrl("https://evil.example.com/malware.mp4").valid
