@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { SaveStudioProjectSchema } from "@/lib/validation/security";
 import { getSupabaseServerClient } from "@/server/supabase/server";
+import { logAppEvent } from "@/server/analytics/tracker";
 import { checkRateLimit, getClientIdentifier } from "@/server/rate-limit";
 import type { StudioProject, StudioProjectState } from "@/lib/types";
 
@@ -87,6 +88,17 @@ export async function POST(request: Request) {
         .single();
 
       if (!error && data) {
+        void logAppEvent({
+          eventType: "studio_project_saved",
+          category: "creative_studio",
+          provider: presetKey,
+          path: "/api/projects",
+          status: "success",
+          userId: user.id,
+          userEmail: user.email ?? null,
+          userAgent: request.headers.get("user-agent"),
+          metadata: { name, canvasWidth, canvasHeight },
+        });
         return NextResponse.json(
           {
             storage: "supabase",
@@ -117,6 +129,15 @@ export async function POST(request: Request) {
   };
 
   ephemeralProjects.unshift(project);
+  void logAppEvent({
+    eventType: "studio_project_saved",
+    category: "creative_studio",
+    provider: presetKey,
+    path: "/api/projects",
+    status: "success",
+    userAgent: request.headers.get("user-agent"),
+    metadata: { name, canvasWidth, canvasHeight },
+  });
   return NextResponse.json(
     { storage: "local_ephemeral", project },
     { status: 201 }

@@ -11,10 +11,12 @@ import {
   MenuIcon,
   QueueIcon,
   ScissorsIcon,
+  ShieldIcon,
   UserIcon,
 } from "@/components/icons/Icons";
 import { Button } from "@/components/ui/Button";
 import { AuthModal } from "@/components/layout/AuthModal";
+import { PwaInstallButton } from "@/components/pwa/PwaInstallButton";
 import { getSupabaseBrowserClient } from "@/server/supabase/client";
 
 interface NavItem {
@@ -69,6 +71,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [authOpen, setAuthOpen] = useState(false);
   const [userEmail, setUserEmail] = useState<string | null>(null);
+  const [isAdmin, setIsAdmin] = useState(false);
 
   useEffect(() => {
     const client = getSupabaseBrowserClient();
@@ -88,6 +91,39 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       subscription.unsubscribe();
     };
   }, []);
+
+  useEffect(() => {
+    if (!userEmail) {
+      setIsAdmin(false);
+      return;
+    }
+
+    let cancelled = false;
+    fetch("/api/admin/me", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : { isAdmin: false }))
+      .then((data: { isAdmin?: boolean }) => {
+        if (!cancelled) setIsAdmin(Boolean(data.isAdmin));
+      })
+      .catch(() => {
+        if (!cancelled) setIsAdmin(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [userEmail]);
+
+  const visibleNavItems: NavItem[] = isAdmin
+    ? [
+        ...NAV_ITEMS,
+        {
+          href: "/admin",
+          label: "Admin Analytics",
+          shortLabel: "Admin",
+          icon: ShieldIcon,
+        },
+      ]
+    : NAV_ITEMS;
 
   // Auth routes render their own full-viewport split-screen layout
   if (AUTH_ROUTES.has(pathname)) {
@@ -118,7 +154,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           aria-label="Primary navigation"
           className="flex-1 p-3 flex flex-col gap-1.5 overflow-y-auto"
         >
-          {NAV_ITEMS.map((item) => {
+          {visibleNavItems.map((item) => {
             const Icon = item.icon;
             const active =
               item.href === "/"
@@ -144,6 +180,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </nav>
 
         <div className="p-4 border-t-2 border-[var(--border-color)] bg-[var(--bg-subtle)] space-y-2">
+          <PwaInstallButton />
           {userEmail ? (
             <Button
               variant="secondary"
@@ -194,32 +231,35 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </Link>
         </div>
 
-        {userEmail ? (
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={() => setAuthOpen(true)}
-            aria-label="Account"
-          >
-            <UserIcon size={15} />
-            <span className="hidden sm:inline">Account</span>
-          </Button>
-        ) : (
-          <div className="flex items-center gap-2">
-            <Link
-              href="/login"
-              className="brutal-btn bg-[var(--bg-surface)] text-[var(--ink-primary)] no-underline text-xs min-h-[34px] px-2.5 py-1"
+        <div className="flex items-center gap-2">
+          <PwaInstallButton compact />
+          {userEmail ? (
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => setAuthOpen(true)}
+              aria-label="Account"
             >
-              Sign In
-            </Link>
-            <Link
-              href="/signup"
-              className="brutal-btn bg-[var(--accent-lime)] text-[var(--ink-primary)] no-underline text-xs min-h-[34px] px-2.5 py-1"
-            >
-              Sign Up
-            </Link>
-          </div>
-        )}
+              <UserIcon size={15} />
+              <span className="hidden sm:inline">Account</span>
+            </Button>
+          ) : (
+            <>
+              <Link
+                href="/login"
+                className="brutal-btn bg-[var(--bg-surface)] text-[var(--ink-primary)] no-underline text-xs min-h-[34px] px-2.5 py-1"
+              >
+                Sign In
+              </Link>
+              <Link
+                href="/signup"
+                className="brutal-btn bg-[var(--accent-lime)] text-[var(--ink-primary)] no-underline text-xs min-h-[34px] px-2.5 py-1"
+              >
+                Sign Up
+              </Link>
+            </>
+          )}
+        </div>
       </header>
 
       {/* Tablet Slide-Over Drawer */}
@@ -244,7 +284,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </button>
             </div>
             <nav className="mt-3 flex flex-col gap-1.5">
-              {NAV_ITEMS.map((item) => {
+              {visibleNavItems.map((item) => {
                 const Icon = item.icon;
                 const active =
                   item.href === "/"
@@ -282,9 +322,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       {/* Mobile Bottom Navigation Bar (< 640px) */}
       <nav
         aria-label="Mobile navigation"
-        className="sm:hidden fixed bottom-0 inset-x-0 z-40 bg-[var(--bg-surface)] border-t-2 border-[var(--border-color)] grid grid-cols-5"
+        className={[
+          "sm:hidden fixed bottom-0 inset-x-0 z-40 bg-[var(--bg-surface)] border-t-2 border-[var(--border-color)] grid",
+          isAdmin ? "grid-cols-6" : "grid-cols-5",
+        ].join(" ")}
       >
-        {NAV_ITEMS.map((item) => {
+        {visibleNavItems.map((item) => {
           const Icon = item.icon;
           const active =
             item.href === "/"

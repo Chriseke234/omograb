@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { AnalyzeClipsRequestSchema } from "@/lib/validation/security";
+import { logAppEvent } from "@/server/analytics/tracker";
 import { checkRateLimit, getClientIdentifier } from "@/server/rate-limit";
 import type { ClipSegment } from "@/lib/types";
 
@@ -120,6 +121,16 @@ export async function POST(request: Request) {
           engineSource: "deepseek",
         }));
 
+        void logAppEvent({
+          eventType: "ai_clip_analyze",
+          category: "ai_clipper",
+          provider: "deepseek",
+          path: "/api/ai/analyze-clips",
+          status: "success",
+          userAgent: request.headers.get("user-agent"),
+          metadata: { fileName, durationSeconds, clipCount: segments.length },
+        });
+
         return NextResponse.json({
           engine: "deepseek",
           note: "",
@@ -144,6 +155,16 @@ export async function POST(request: Request) {
     focalX: 0.5,
     engineSource: "acoustic_local",
   }));
+
+  void logAppEvent({
+    eventType: "ai_clip_analyze",
+    category: "ai_clipper",
+    provider: "acoustic_local",
+    path: "/api/ai/analyze-clips",
+    status: "success",
+    userAgent: request.headers.get("user-agent"),
+    metadata: { fileName, durationSeconds, clipCount: segments.length },
+  });
 
   return NextResponse.json({
     engine: "acoustic_local",

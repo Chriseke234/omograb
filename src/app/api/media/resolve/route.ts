@@ -10,6 +10,7 @@ import {
   resolveRedditVideo,
   resolveTwitterVideo,
 } from "@/server/media/social-resolver";
+import { logAppEvent } from "@/server/analytics/tracker";
 import { checkRateLimit, getClientIdentifier } from "@/server/rate-limit";
 
 interface UnsplashPhotoItem {
@@ -244,87 +245,157 @@ export async function POST(request: Request) {
   }
 
   if (check.provider === "twitter") {
+    const t0 = Date.now();
     try {
       const result = await resolveTwitterVideo(check.url);
+      void logAppEvent({
+        eventType: "media_resolve",
+        category: "media_hub",
+        provider: "twitter",
+        path: "/api/media/resolve",
+        status: "success",
+        durationMs: Date.now() - t0,
+        userAgent: request.headers.get("user-agent"),
+        metadata: { optionsCount: result.downloadOptions.length },
+      });
       return NextResponse.json(result);
     } catch (err) {
-      return NextResponse.json(
-        {
-          error:
-            err instanceof Error
-              ? err.message
-              : "Could not resolve Twitter/X video.",
-        },
-        { status: 422 }
-      );
+      const msg = err instanceof Error ? err.message : "Could not resolve Twitter/X video.";
+      void logAppEvent({
+        eventType: "media_resolve",
+        category: "media_hub",
+        provider: "twitter",
+        path: "/api/media/resolve",
+        status: "error",
+        durationMs: Date.now() - t0,
+        userAgent: request.headers.get("user-agent"),
+        metadata: { error: msg },
+      });
+      return NextResponse.json({ error: msg }, { status: 422 });
     }
   }
 
   if (check.provider === "pinterest") {
+    const t0 = Date.now();
     try {
       const result = await resolvePinterestVideo(check.url);
+      void logAppEvent({
+        eventType: "media_resolve",
+        category: "media_hub",
+        provider: "pinterest",
+        path: "/api/media/resolve",
+        status: "success",
+        durationMs: Date.now() - t0,
+        userAgent: request.headers.get("user-agent"),
+        metadata: { optionsCount: result.downloadOptions.length },
+      });
       return NextResponse.json(result);
     } catch (err) {
-      return NextResponse.json(
-        {
-          error:
-            err instanceof Error
-              ? err.message
-              : "Could not resolve Pinterest video.",
-        },
-        { status: 422 }
-      );
+      const msg = err instanceof Error ? err.message : "Could not resolve Pinterest video.";
+      void logAppEvent({
+        eventType: "media_resolve",
+        category: "media_hub",
+        provider: "pinterest",
+        path: "/api/media/resolve",
+        status: "error",
+        durationMs: Date.now() - t0,
+        userAgent: request.headers.get("user-agent"),
+        metadata: { error: msg },
+      });
+      return NextResponse.json({ error: msg }, { status: 422 });
     }
   }
 
   if (check.provider === "facebook") {
+    const t0 = Date.now();
     try {
       const result = await resolveFacebookVideo(check.url);
+      void logAppEvent({
+        eventType: "media_resolve",
+        category: "media_hub",
+        provider: "facebook",
+        path: "/api/media/resolve",
+        status: "success",
+        durationMs: Date.now() - t0,
+        userAgent: request.headers.get("user-agent"),
+        metadata: { optionsCount: result.downloadOptions.length },
+      });
       return NextResponse.json(result);
     } catch (err) {
-      return NextResponse.json(
-        {
-          error:
-            err instanceof Error
-              ? err.message
-              : "Could not resolve Facebook video.",
-        },
-        { status: 422 }
-      );
+      const msg = err instanceof Error ? err.message : "Could not resolve Facebook video.";
+      void logAppEvent({
+        eventType: "media_resolve",
+        category: "media_hub",
+        provider: "facebook",
+        path: "/api/media/resolve",
+        status: "error",
+        durationMs: Date.now() - t0,
+        userAgent: request.headers.get("user-agent"),
+        metadata: { error: msg },
+      });
+      return NextResponse.json({ error: msg }, { status: 422 });
     }
   }
 
   if (check.provider === "reddit") {
+    const t0 = Date.now();
     try {
       const result = await resolveRedditVideo(check.url);
+      void logAppEvent({
+        eventType: "media_resolve",
+        category: "media_hub",
+        provider: "reddit",
+        path: "/api/media/resolve",
+        status: "success",
+        durationMs: Date.now() - t0,
+        userAgent: request.headers.get("user-agent"),
+        metadata: { optionsCount: result.downloadOptions.length },
+      });
       return NextResponse.json(result);
     } catch (err) {
-      return NextResponse.json(
-        {
-          error:
-            err instanceof Error
-              ? err.message
-              : "Could not resolve Reddit video.",
-        },
-        { status: 422 }
-      );
+      const msg = err instanceof Error ? err.message : "Could not resolve Reddit video.";
+      void logAppEvent({
+        eventType: "media_resolve",
+        category: "media_hub",
+        provider: "reddit",
+        path: "/api/media/resolve",
+        status: "error",
+        durationMs: Date.now() - t0,
+        userAgent: request.headers.get("user-agent"),
+        metadata: { error: msg },
+      });
+      return NextResponse.json({ error: msg }, { status: 422 });
     }
   }
 
   if (check.provider === "instagram") {
+    const t0 = Date.now();
     try {
       const result = await resolveInstagramVideo(check.url);
+      void logAppEvent({
+        eventType: "media_resolve",
+        category: "media_hub",
+        provider: "instagram",
+        path: "/api/media/resolve",
+        status: "success",
+        durationMs: Date.now() - t0,
+        userAgent: request.headers.get("user-agent"),
+        metadata: { optionsCount: result.downloadOptions.length },
+      });
       return NextResponse.json(result);
     } catch (err) {
-      return NextResponse.json(
-        {
-          error:
-            err instanceof Error
-              ? err.message
-              : "Could not resolve Instagram video.",
-        },
-        { status: 422 }
-      );
+      const msg = err instanceof Error ? err.message : "Could not resolve Instagram video.";
+      void logAppEvent({
+        eventType: "media_resolve",
+        category: "media_hub",
+        provider: "instagram",
+        path: "/api/media/resolve",
+        status: "error",
+        durationMs: Date.now() - t0,
+        userAgent: request.headers.get("user-agent"),
+        metadata: { error: msg },
+      });
+      return NextResponse.json({ error: msg }, { status: 422 });
     }
   }
 

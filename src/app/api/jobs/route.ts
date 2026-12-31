@@ -4,6 +4,7 @@ import {
   createProcessingJob,
   listProcessingJobs,
 } from "@/server/jobs/job-runner";
+import { logAppEvent } from "@/server/analytics/tracker";
 import { checkRateLimit, getClientIdentifier } from "@/server/rate-limit";
 
 export async function GET() {
@@ -36,5 +37,14 @@ export async function POST(request: Request) {
   }
 
   const created = await createProcessingJob(parsed.data);
+  void logAppEvent({
+    eventType: "job_created",
+    category: parsed.data.jobType,
+    provider: parsed.data.engine,
+    path: "/api/jobs",
+    status: parsed.data.status === "failed" ? "error" : "success",
+    userAgent: request.headers.get("user-agent"),
+    metadata: { title: parsed.data.title, jobType: parsed.data.jobType },
+  });
   return NextResponse.json(created, { status: 201 });
 }

@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
+import { AnalyticsTracker } from "@/components/analytics/AnalyticsTracker";
 import { AppShell } from "@/components/layout/AppShell";
 import { PwaRegister } from "@/components/pwa/PwaRegister";
 import { ToastProvider } from "@/components/ui/ToastProvider";
@@ -10,6 +11,9 @@ export const metadata: Metadata = {
     "Convert images, trim videos, extract audio, find highlight clips, and design graphics in Creative Studio.",
   applicationName: "OMOGRAB",
   manifest: "/manifest.webmanifest",
+  formatDetection: {
+    telephone: false,
+  },
   appleWebApp: {
     capable: true,
     statusBarStyle: "default",
@@ -30,6 +34,7 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
+  viewportFit: "cover",
   themeColor: "#F7F5EE",
 };
 
@@ -54,6 +59,7 @@ export default function RootLayout({
       </head>
       <body>
         <PwaRegister />
+        <AnalyticsTracker />
         <ToastProvider>
           <AppShell>{children}</AppShell>
         </ToastProvider>

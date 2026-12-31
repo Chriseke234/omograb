@@ -1,6 +1,17 @@
 import { NextResponse } from "next/server";
 import { validateDownloadMediaUrl } from "@/lib/validation/security";
+import { logAppEvent } from "@/server/analytics/tracker";
 import { checkRateLimit, getClientIdentifier } from "@/server/rate-limit";
+
+function inferProviderFromHost(host: string): string {
+  if (host.includes("twimg.com")) return "twitter";
+  if (host.includes("pinimg.com")) return "pinterest";
+  if (host.includes("cdninstagram.com")) return "instagram";
+  if (host.includes("fbcdn.net")) return "facebook";
+  if (host.includes("redd.it") || host.includes("reddit")) return "reddit";
+  if (host.includes("unsplash.com")) return "unsplash";
+  return "other";
+}
 
 /**
  * Streams validated public MP4 files from Twitter/X, Pinterest, Facebook, Reddit, and Instagram CDNs
@@ -90,6 +101,16 @@ export async function GET(request: Request) {
       headers.set("Content-Length", contentLength);
     }
     headers.set("Cache-Control", "private, max-age=300");
+
+    void logAppEvent({
+      eventType: "media_download",
+      category: "media_hub",
+      provider: inferProviderFromHost(downloadHost),
+      path: "/api/media/download",
+      status: "success",
+      userAgent: request.headers.get("user-agent"),
+      metadata: { filename: safeFilename, contentType },
+    });
 
     return new NextResponse(upstream.body, {
       status: 200,
