@@ -278,69 +278,218 @@ export async function resolvePinterestVideo(
   };
 }
 
-export async function resolveFacebookVideo(
-  url: URL
-): Promise<SocialVideoResult> {
-  const res = await fetch(url.toString(), {
-    headers: {
-      ...BROWSER_HEADERS,
-      "Sec-Fetch-Mode": "navigate",
-    },
-    redirect: "follow",
-  });
+const FB_DOCUMENT_HEADERS: Record<string, string> = {
+  "User-Agent":
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+  Accept:
+    "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
+  "Accept-Language": "en-US,en;q=0.9",
+  "Sec-Fetch-Dest": "document",
+  "Sec-Fetch-Mode": "navigate",
+  "Sec-Fetch-Site": "none",
+  "Sec-Fetch-User": "?1",
+  "Upgrade-Insecure-Requests": "1",
+};
 
-  if (!res.ok) {
-    throw new Error("Could not load this Facebook video page.");
-  }
+function decodeFbUrl(raw: string): string {
+  return unescapeJsonUrl(raw)
+    .replace(/\\u003C/gi, "<")
+    .replace(/\\u003E/gi, ">")
+    .replace(/\\u0025/gi, "%")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#x2F;/gi, "/")
+    .replace(/&#x3D;/gi, "=");
+}
 
-  const finalUrl = new URL(res.url);
-  const host = finalUrl.hostname.toLowerCase();
-  if (!host.includes("facebook.com") && host !== "fb.watch") {
-    throw new Error("Redirected link is not a valid Facebook page.");
-  }
-
-  const html = await res.text();
+function extractFacebookStreamsFromHtml(html: string): {
+  title: string | null;
+  poster: string | null;
+  candidates: Array<{ url: string; quality: string; height?: number }>;
+} {
+  const normalizedHtml = html.replace(/&quot;/g, '"');
   const title =
     extractMetaContent(html, "og:title") ||
     extractMetaContent(html, "twitter:title") ||
-    "Facebook Video";
-  const poster = extractMetaContent(html, "og:image") || "";
+    null;
+  const poster =
+    extractMetaContent(html, "og:image") ||
+    extractMetaContent(html, "twitter:image") ||
+    null;
 
-  const candidates: Array<{ url: string; quality: string }> = [];
+  const candidates: Array<{ url: string; quality: string; height?: number }> = [];
 
   const hdPatterns = [
-    /"browser_native_hd_url":"(https:[^"]+)"/i,
-    /"playable_url_quality_hd":"(https:[^"]+)"/i,
-    /"hd_src":"(https:[^"]+)"/i,
+    /"browser_native_hd_url"\s*:\s*"(https:[^"]+)"/i,
+    /"playable_url_quality_hd"\s*:\s*"(https:[^"]+)"/i,
+    /"hd_src_no_ratelimit"\s*:\s*"(https:[^"]+)"/i,
+    /"hd_src"\s*:\s*"(https:[^"]+)"/i,
   ];
   for (const rx of hdPatterns) {
-    const m = html.match(rx);
+    const m = normalizedHtml.match(rx);
     if (m?.[1]) {
-      candidates.push({ url: unescapeJsonUrl(m[1]), quality: "HD" });
+      candidates.push({ url: decodeFbUrl(m[1]), quality: "1080p HD", height: 1080 });
       break;
     }
   }
 
   const sdPatterns = [
-    /"browser_native_sd_url":"(https:[^"]+)"/i,
-    /"playable_url":"(https:[^"]+)"/i,
-    /"sd_src":"(https:[^"]+)"/i,
+    /"browser_native_sd_url"\s*:\s*"(https:[^"]+)"/i,
+    /"playable_url"\s*:\s*"(https:[^"]+)"/i,
+    /"sd_src_no_ratelimit"\s*:\s*"(https:[^"]+)"/i,
+    /"sd_src"\s*:\s*"(https:[^"]+)"/i,
   ];
   for (const rx of sdPatterns) {
-    const m = html.match(rx);
+    const m = normalizedHtml.match(rx);
     if (m?.[1]) {
-      candidates.push({ url: unescapeJsonUrl(m[1]), quality: "SD" });
+      candidates.push({ url: decodeFbUrl(m[1]), quality: "480p SD", height: 480 });
       break;
     }
   }
 
-  const ogVideo = extractMetaContent(html, "og:video");
+  // Progressive stream objects in modern Facebook Relay JSON
+  const progressiveRegex =
+    /"progressive_url"\s*:\s*"(https:[^"]+)"[^}]{0,180}?"metadata"\s*:\s*\{[^}]{0,120}?"quality"\s*:\s*"(HD|SD)"/gi;
+  let progMatch: RegExpExecArray | null;
+  while ((progMatch = progressiveRegex.exec(normalizedHtml)) !== null) {
+    const url = decodeFbUrl(progMatch[1]);
+    const isHd = progMatch[2].toUpperCase() === "HD";
+    candidates.push({
+      url,
+      quality: isHd ? "720p HD" : "480p SD",
+      height: isHd ? 720 : 480,
+    });
+  }
+
+  // Fallback: mbasic video_redirect/?src=...
+  const redirectMatch = html.match(/\/video_redirect\/\?src=([^"'&\s]+)/i);
+  if (redirectMatch?.[1]) {
+    try {
+      const decoded = decodeURIComponent(redirectMatch[1]);
+      if (decoded.startsWith("https://")) {
+        candidates.push({ url: decoded, quality: "720p HD", height: 720 });
+      }
+    } catch {
+      // ignore malformed URI encoding
+    }
+  }
+
+  // Fallback: og:video / og:video:secure_url
+  const ogVideo =
+    extractMetaContent(html, "og:video:secure_url") ||
+    extractMetaContent(html, "og:video:url") ||
+    extractMetaContent(html, "og:video");
   if (ogVideo && ogVideo.includes(".fbcdn.net")) {
-    candidates.push({ url: ogVideo, quality: "Standard" });
+    candidates.push({ url: decodeFbUrl(ogVideo), quality: "720p HD", height: 720 });
+  }
+
+  // Fallback: direct fbcdn .mp4 URLs embedded in script payloads
+  if (candidates.length === 0) {
+    const rawFbcdnMp4 =
+      normalizedHtml.match(
+        /https:\\?\/\\?\/video[^"'\s\\<>]+\.fbcdn\.net\\?\/[^"'\s\\<>]+\.mp4[^"'\s\\<>]*/gi
+      ) || [];
+    for (const raw of rawFbcdnMp4.slice(0, 4)) {
+      const cleaned = decodeFbUrl(raw);
+      if (cleaned.startsWith("https://") && !cleaned.includes("bytestart=")) {
+        candidates.push({ url: cleaned, quality: "720p HD", height: 720 });
+      }
+    }
+  }
+
+  return { title, poster, candidates };
+}
+
+export async function resolveFacebookVideo(
+  url: URL
+): Promise<SocialVideoResult> {
+  // Normalize m.facebook.com / web.facebook.com / mbasic to www.facebook.com after redirect resolution
+  const primaryRes = await fetch(url.toString(), {
+    headers: FB_DOCUMENT_HEADERS,
+    redirect: "follow",
+    cache: "no-store",
+  });
+
+  const finalUrl = new URL(primaryRes.url || url.toString());
+  const host = finalUrl.hostname.toLowerCase();
+  if (
+    !host.includes("facebook.com") &&
+    !host.includes("fb.watch") &&
+    !host.includes("fb.com")
+  ) {
+    throw new Error("Redirected link is not a valid Facebook page.");
+  }
+
+  let bestTitle = "Facebook Video";
+  let bestPoster = "";
+  const allCandidates: Array<{ url: string; quality: string; height?: number }> = [];
+
+  if (primaryRes.ok) {
+    const html = await primaryRes.text();
+    const extracted = extractFacebookStreamsFromHtml(html);
+    if (extracted.title) bestTitle = extracted.title;
+    if (extracted.poster) bestPoster = extracted.poster;
+    allCandidates.push(...extracted.candidates);
+  }
+
+  // Strategy 2: Official Facebook video embed plugin endpoint (often exposes HD/SD streams for reels/watch/share links)
+  if (allCandidates.length === 0) {
+    try {
+      const embedUrl = `https://www.facebook.com/plugins/video.php?href=${encodeURIComponent(
+        finalUrl.toString()
+      )}&show_text=false`;
+      const embedRes = await fetch(embedUrl, {
+        headers: FB_DOCUMENT_HEADERS,
+        redirect: "follow",
+        cache: "no-store",
+      });
+      if (embedRes.ok) {
+        const embedHtml = await embedRes.text();
+        const extracted = extractFacebookStreamsFromHtml(embedHtml);
+        if (bestTitle === "Facebook Video" && extracted.title) {
+          bestTitle = extracted.title;
+        }
+        if (!bestPoster && extracted.poster) {
+          bestPoster = extracted.poster;
+        }
+        allCandidates.push(...extracted.candidates);
+      }
+    } catch {
+      // Continue to Strategy 3
+    }
+  }
+
+  // Strategy 3: mbasic.facebook.com lightweight HTML fallback
+  if (allCandidates.length === 0) {
+    try {
+      const mbasicUrl = new URL(finalUrl.toString());
+      mbasicUrl.hostname = "mbasic.facebook.com";
+      const mbasicRes = await fetch(mbasicUrl.toString(), {
+        headers: {
+          ...FB_DOCUMENT_HEADERS,
+          "User-Agent":
+            "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
+        },
+        redirect: "follow",
+        cache: "no-store",
+      });
+      if (mbasicRes.ok) {
+        const mbasicHtml = await mbasicRes.text();
+        const extracted = extractFacebookStreamsFromHtml(mbasicHtml);
+        if (bestTitle === "Facebook Video" && extracted.title) {
+          bestTitle = extracted.title;
+        }
+        if (!bestPoster && extracted.poster) {
+          bestPoster = extracted.poster;
+        }
+        allCandidates.push(...extracted.candidates);
+      }
+    } catch {
+      // Handled gracefully below
+    }
   }
 
   const seen = new Set<string>();
-  const downloadOptions: VideoDownloadOption[] = candidates
+  const downloadOptions: VideoDownloadOption[] = allCandidates
     .filter((c) => {
       if (!c.url.startsWith("https://") || seen.has(c.url)) return false;
       seen.add(c.url);
@@ -356,14 +505,14 @@ export async function resolveFacebookVideo(
 
   return {
     provider: "facebook",
-    title: title.slice(0, 120),
+    title: bestTitle.slice(0, 120),
     authorName: "Facebook Video",
-    thumbnailUrl: poster,
+    thumbnailUrl: bestPoster,
     sourceUrl: finalUrl.toString(),
     downloadOptions,
     note:
       downloadOptions.length === 0
-        ? "This Facebook video is private or requires login, so a direct MP4 stream is not publicly accessible."
+        ? "This Facebook video is private, age-restricted, or requires login so a public MP4 stream is not available."
         : undefined,
   };
 }

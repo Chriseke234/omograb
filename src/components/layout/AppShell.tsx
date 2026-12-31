@@ -25,12 +25,17 @@ interface NavItem {
 }
 
 const NAV_ITEMS: NavItem[] = [
-  { href: "/", label: "Quick Tools", shortLabel: "Tools", icon: BoltIcon },
   {
-    href: "/integrations",
+    href: "/",
     label: "Media Hub",
     shortLabel: "Media",
     icon: LinkPlugIcon,
+  },
+  {
+    href: "/tools",
+    label: "Quick Tools",
+    shortLabel: "Tools",
+    icon: BoltIcon,
   },
   {
     href: "/ai-clipper",
@@ -52,6 +57,13 @@ const NAV_ITEMS: NavItem[] = [
   },
 ];
 
+const AUTH_ROUTES = new Set([
+  "/signup",
+  "/login",
+  "/forgot-password",
+  "/reset-password",
+]);
+
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -65,7 +77,22 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     client.auth.getUser().then(({ data }) => {
       setUserEmail(data.user?.email ?? null);
     });
+
+    const {
+      data: { subscription },
+    } = client.auth.onAuthStateChange((_event, session) => {
+      setUserEmail(session?.user?.email ?? null);
+    });
+
+    return () => {
+      subscription.unsubscribe();
+    };
   }, []);
+
+  // Auth routes render their own full-viewport split-screen layout
+  if (AUTH_ROUTES.has(pathname)) {
+    return <>{children}</>;
+  }
 
   return (
     <div className="min-h-dvh flex flex-col lg:flex-row bg-[var(--bg-canvas)] text-[var(--ink-primary)]">
@@ -116,18 +143,33 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           })}
         </nav>
 
-        <div className="p-4 border-t-2 border-[var(--border-color)] bg-[var(--bg-subtle)]">
-          <Button
-            variant="secondary"
-            size="sm"
-            fullWidth
-            onClick={() => setAuthOpen(true)}
-          >
-            <UserIcon size={15} />
-            <span className="truncate">
-              {userEmail ? userEmail : "Sign In"}
-            </span>
-          </Button>
+        <div className="p-4 border-t-2 border-[var(--border-color)] bg-[var(--bg-subtle)] space-y-2">
+          {userEmail ? (
+            <Button
+              variant="secondary"
+              size="sm"
+              fullWidth
+              onClick={() => setAuthOpen(true)}
+            >
+              <UserIcon size={15} />
+              <span className="truncate">{userEmail}</span>
+            </Button>
+          ) : (
+            <div className="grid grid-cols-2 gap-2">
+              <Link
+                href="/login"
+                className="brutal-btn bg-[var(--bg-surface)] text-[var(--ink-primary)] no-underline text-xs min-h-[36px] px-2.5 py-1.5"
+              >
+                Sign In
+              </Link>
+              <Link
+                href="/signup"
+                className="brutal-btn bg-[var(--accent-lime)] text-[var(--ink-primary)] no-underline text-xs min-h-[36px] px-2.5 py-1.5"
+              >
+                Sign Up
+              </Link>
+            </div>
+          )}
         </div>
       </aside>
 
@@ -152,17 +194,32 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </Link>
         </div>
 
-        <Button
-          variant="secondary"
-          size="sm"
-          onClick={() => setAuthOpen(true)}
-          aria-label="Account"
-        >
-          <UserIcon size={15} />
-          <span className="hidden sm:inline">
-            {userEmail ? "Account" : "Sign In"}
-          </span>
-        </Button>
+        {userEmail ? (
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => setAuthOpen(true)}
+            aria-label="Account"
+          >
+            <UserIcon size={15} />
+            <span className="hidden sm:inline">Account</span>
+          </Button>
+        ) : (
+          <div className="flex items-center gap-2">
+            <Link
+              href="/login"
+              className="brutal-btn bg-[var(--bg-surface)] text-[var(--ink-primary)] no-underline text-xs min-h-[34px] px-2.5 py-1"
+            >
+              Sign In
+            </Link>
+            <Link
+              href="/signup"
+              className="brutal-btn bg-[var(--accent-lime)] text-[var(--ink-primary)] no-underline text-xs min-h-[34px] px-2.5 py-1"
+            >
+              Sign Up
+            </Link>
+          </div>
+        )}
       </header>
 
       {/* Tablet Slide-Over Drawer */}

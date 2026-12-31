@@ -126,10 +126,34 @@ export async function POST(request: Request) {
 
   const { mode, url, query } = parsed.data;
 
-  // Mode 1: Unsplash Search (Live API when key exists, curated real Unsplash fallback otherwise)
+  // Mode 1: Unsplash Search (Live Official API -> Public Unsplash Search -> Curated Fallback)
   if (mode === "unsplash_search") {
     const searchTerm = (query || "studio").trim();
     const accessKey = process.env.UNSPLASH_ACCESS_KEY;
+
+    type RawUnsplashPhoto = {
+      id: string;
+      alt_description: string | null;
+      description: string | null;
+      width: number;
+      height: number;
+      user: { name: string };
+      urls: { small: string; regular: string };
+    };
+
+    const mapUnsplashResults = (results: RawUnsplashPhoto[]): UnsplashPhotoItem[] =>
+      results
+        .filter((item) => item?.urls?.small && item?.urls?.regular)
+        .map((item) => ({
+          id: item.id,
+          title: item.alt_description || item.description || "Unsplash Photo",
+          photographer: item.user?.name || "Unsplash Contributor",
+          thumbUrl: item.urls.small,
+          fullUrl: item.urls.regular,
+          width: item.width || 1920,
+          height: item.height || 1280,
+          attribution: `Photo by ${item.user?.name || "Unsplash Contributor"} on Unsplash`,
+        }));
 
     if (accessKey) {
       try {
@@ -140,42 +164,54 @@ export async function POST(request: Request) {
 
         const res = await fetch(apiUrl.toString(), {
           headers: { Authorization: `Client-ID ${accessKey}` },
-          next: { revalidate: 300 },
+          cache: "no-store",
         });
 
         if (res.ok) {
-          const data = (await res.json()) as {
-            results: Array<{
-              id: string;
-              alt_description: string | null;
-              description: string | null;
-              width: number;
-              height: number;
-              user: { name: string };
-              urls: { small: string; regular: string };
-            }>;
-          };
+          const data = (await res.json()) as { results: RawUnsplashPhoto[] };
+          const items = mapUnsplashResults(data.results || []);
+          if (items.length > 0) {
+            return NextResponse.json({
+              source: "unsplash_live_api",
+              query: searchTerm,
+              items,
+            });
+          }
+        }
+      } catch {
+        // Fall through to public Unsplash search endpoint
+      }
+    }
 
-          const items: UnsplashPhotoItem[] = data.results.map((item) => ({
-            id: item.id,
-            title: item.alt_description || item.description || "Unsplash Photo",
-            photographer: item.user.name,
-            thumbUrl: item.urls.small,
-            fullUrl: item.urls.regular,
-            width: item.width,
-            height: item.height,
-            attribution: `Photo by ${item.user.name} on Unsplash`,
-          }));
+    // Live public Unsplash search (works out of the box without requiring an API key)
+    try {
+      const publicUrl = new URL("https://unsplash.com/napi/search/photos");
+      publicUrl.searchParams.set("query", searchTerm);
+      publicUrl.searchParams.set("per_page", "9");
+      publicUrl.searchParams.set("orientation", "landscape");
 
+      const res = await fetch(publicUrl.toString(), {
+        headers: {
+          "User-Agent":
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+          Accept: "application/json",
+        },
+        cache: "no-store",
+      });
+
+      if (res.ok) {
+        const data = (await res.json()) as { results?: RawUnsplashPhoto[] };
+        const items = mapUnsplashResults(data.results || []);
+        if (items.length > 0) {
           return NextResponse.json({
-            source: "unsplash_live_api",
+            source: "unsplash_public_search",
             query: searchTerm,
             items,
           });
         }
-      } catch {
-        // Fall through cleanly to curated real Unsplash set
       }
+    } catch {
+      // Fall through cleanly to curated real Unsplash set
     }
 
     const q = searchTerm.toLowerCase();
@@ -187,7 +223,6 @@ export async function POST(request: Request) {
 
     return NextResponse.json({
       source: "unsplash_curated_fallback",
-      note: "Add UNSPLASH_ACCESS_KEY in .env.local to unlock live search across the full Unsplash catalog.",
       query: searchTerm,
       items: filtered.length > 0 ? filtered : CURATED_UNSPLASH_PHOTOS,
     });

@@ -44,6 +44,11 @@ const VIDEO_ASPECTS = [
 
 const CLIP_COLORS = ["#C8FF00", "#2554FF", "#FFB800", "#16A34A"];
 
+function isVideoFile(file: File): boolean {
+  if (file.type.startsWith("video/")) return true;
+  return /\.(mp4|webm|mov|m4v|ogg|mkv|3gp)$/i.test(file.name);
+}
+
 export function VideoTimelineEditor() {
   const { pushToast } = useToast();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -51,10 +56,15 @@ export function VideoTimelineEditor() {
   const audioElRef = useRef<HTMLAudioElement | null>(null);
   const rafRef = useRef<number | null>(null);
   const lastTickRef = useRef<number>(0);
+  const playheadRef = useRef<number>(0);
+  const activeClipIdRef = useRef<string | null>(null);
 
   const [aspectKey, setAspectKey] = useState<"16:9" | "9:16" | "1:1">("16:9");
   const [clips, setClips] = useState<TimelineVideoClip[]>([]);
   const [selectedClipId, setSelectedClipId] = useState<string | null>(null);
+  const [videoVolume, setVideoVolume] = useState(100);
+  const [videoMuted, setVideoMuted] = useState(false);
+
   const [overlays, setOverlays] = useState<TimedOverlayItem[]>([
     {
       id: "ov-intro",
@@ -113,30 +123,39 @@ export function VideoTimelineEditor() {
   const selectedOverlay =
     overlays.find((o) => o.id === selectedOverlayId) ?? null;
 
-  // Cleanup blob URLs & RAF on unmount
+  // Unique source URLs so we mount real <video> elements in the DOM (required for reliable frame decoding & audio on mobile/desktop)
+  const uniqueSourceUrls = Array.from(new Set(clips.map((c) => c.sourceUrl)));
+
+  useEffect(() => {
+    playheadRef.current = playhead;
+  }, [playhead]);
+
+  // Keep video volume & mute synced with all mounted video elements
+  useEffect(() => {
+    videoElMapRef.current.forEach((v) => {
+      v.muted = videoMuted;
+      v.volume = videoVolume / 100;
+    });
+  }, [videoMuted, videoVolume, clips]);
+
+  // Cleanup RAF & media on unmount
   useEffect(() => {
     const map = videoElMapRef.current;
     return () => {
       if (rafRef.current) cancelAnimationFrame(rafRef.current);
       map.forEach((v) => {
         v.pause();
-        v.removeAttribute("src");
       });
-      map.clear();
     };
   }, []);
 
-  function getOrCreateVideoElement(url: string): HTMLVideoElement {
-    const existing = videoElMapRef.current.get(url);
-    if (existing) return existing;
-    const v = document.createElement("video");
-    v.src = url;
-    v.muted = true;
-    v.playsInline = true;
-    v.preload = "auto";
-    videoElMapRef.current.set(url, v);
-    return v;
-  }
+  const pauseAllVideos = useCallback(() => {
+    videoElMapRef.current.forEach((v) => {
+      if (!v.paused) v.pause();
+    });
+    audioElRef.current?.pause();
+    activeClipIdRef.current = null;
+  }, []);
 
   const renderFrameAt = useCallback(
     (
@@ -145,8 +164,8 @@ export function VideoTimelineEditor() {
       targetW: number,
       targetH: number
     ) => {
-      targetCanvas.width = targetW;
-      targetCanvas.height = targetH;
+      if (targetCanvas.width !== targetW) targetCanvas.width = targetW;
+      if (targetCanvas.height !== targetH) targetCanvas.height = targetH;
       const ctx = targetCanvas.getContext("2d");
       if (!ctx) return;
 
@@ -157,8 +176,8 @@ export function VideoTimelineEditor() {
       // Active V1 video clip
       const active = findActiveClipAtTime(clips, t);
       if (active) {
-        const v = getOrCreateVideoElement(active.clip.sourceUrl);
-        if (v.readyState >= 2 && v.videoWidth > 0) {
+        const v = videoElMapRef.current.get(active.clip.sourceUrl);
+        if (v && v.readyState >= 2 && v.videoWidth > 0) {
           ctx.save();
           ctx.filter = `brightness(${brightness}%) contrast(${contrast}%) saturate(${saturation}%)`;
           const scale = Math.max(
@@ -231,75 +250,216 @@ export function VideoTimelineEditor() {
     [aspect.width, brightness, clips, contrast, overlays, saturation]
   );
 
-  // Sync video elements and redraw canvas whenever playhead or layers change
+  // Redraw canvas when paused and scrubbing or editing layers/grading
   useEffect(() => {
+    if (playing) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
     const active = findActiveClipAtTime(clips, playhead);
     if (active) {
-      const v = getOrCreateVideoElement(active.clip.sourceUrl);
-      if (Math.abs(v.currentTime - active.localTime) > 0.08) {
-        v.currentTime = active.localTime;
-        v.onseeked = () =>
-          renderFrameAt(canvas, playhead, aspect.width, aspect.height);
+      const v = videoElMapRef.current.get(active.clip.sourceUrl);
+      if (v) {
+        if (Math.abs(v.currentTime - active.localTime) > 0.05) {
+          const handleSeeked = () => {
+            renderFrameAt(canvas, playhead, aspect.width, aspect.height);
+            v.removeEventListener("seeked", handleSeeked);
+          };
+          v.addEventListener("seeked", handleSeeked);
+          try {
+            v.currentTime = active.localTime;
+          } catch {
+            // ignore if video metadata is still loading
+          }
+        }
       }
     }
     renderFrameAt(canvas, playhead, aspect.width, aspect.height);
-  }, [aspect.height, aspect.width, clips, playhead, renderFrameAt]);
+  }, [aspect.height, aspect.width, clips, playhead, playing, renderFrameAt]);
 
-  // Playback loop
+  // Real playback loop: plays actual <video> elements with sound and draws live frames onto canvas
   useEffect(() => {
     if (!playing) {
       if (rafRef.current) cancelAnimationFrame(rafRef.current);
-      audioElRef.current?.pause();
+      pauseAllVideos();
       return;
     }
 
     lastTickRef.current = performance.now();
+
     if (audioElRef.current && audioUrl) {
       audioElRef.current.volume = audioVolume / 100;
-      audioElRef.current.currentTime = playhead;
+      audioElRef.current.currentTime = playheadRef.current;
       audioElRef.current.play().catch(() => {});
     }
 
-    const tick = (now: number) => {
-      const delta = (now - lastTickRef.current) / 1000;
-      lastTickRef.current = now;
-      setPlayhead((prev) => {
-        const next = prev + delta;
-        if (next >= totalDuration) {
-          setPlaying(false);
-          return 0;
+    const syncActiveVideoForTime = (t: number) => {
+      const active = findActiveClipAtTime(clips, t);
+      if (!active) {
+        if (activeClipIdRef.current) {
+          videoElMapRef.current.forEach((v) => {
+            if (!v.paused) v.pause();
+          });
+          activeClipIdRef.current = null;
         }
-        return next;
-      });
+        return;
+      }
+
+      const v = videoElMapRef.current.get(active.clip.sourceUrl);
+      if (!v) return;
+
+      if (activeClipIdRef.current !== active.clip.id) {
+        // Pause other videos
+        videoElMapRef.current.forEach((other, key) => {
+          if (key !== active.clip.sourceUrl && !other.paused) {
+            other.pause();
+          }
+        });
+        activeClipIdRef.current = active.clip.id;
+        v.muted = videoMuted;
+        v.volume = videoVolume / 100;
+        if (Math.abs(v.currentTime - active.localTime) > 0.12) {
+          v.currentTime = active.localTime;
+        }
+        v.play().catch(() => {});
+      } else if (v.paused && !v.ended) {
+        v.muted = videoMuted;
+        v.volume = videoVolume / 100;
+        v.play().catch(() => {});
+      }
+    };
+
+    syncActiveVideoForTime(playheadRef.current);
+
+    const tick = (now: number) => {
+      const delta = Math.min(0.1, (now - lastTickRef.current) / 1000);
+      lastTickRef.current = now;
+
+      let nextTime = playheadRef.current + delta;
+      const active = findActiveClipAtTime(clips, playheadRef.current);
+      if (active) {
+        const v = videoElMapRef.current.get(active.clip.sourceUrl);
+        if (v && !v.paused && !v.ended && activeClipIdRef.current === active.clip.id) {
+          // Lock timeline to actual playing video clock so audio and video stay in exact sync
+          const videoTimelinePos =
+            active.clip.startTime + (v.currentTime - active.clip.inOffset);
+          if (
+            Number.isFinite(videoTimelinePos) &&
+            videoTimelinePos >= active.clip.startTime - 0.15
+          ) {
+            nextTime = videoTimelinePos;
+          }
+        }
+      }
+
+      if (nextTime >= totalDuration) {
+        playheadRef.current = 0;
+        setPlayhead(0);
+        setPlaying(false);
+        pauseAllVideos();
+        return;
+      }
+
+      playheadRef.current = nextTime;
+      setPlayhead(nextTime);
+      syncActiveVideoForTime(nextTime);
+
+      const canvas = canvasRef.current;
+      if (canvas) {
+        renderFrameAt(canvas, nextTime, aspect.width, aspect.height);
+      }
+
       rafRef.current = requestAnimationFrame(tick);
     };
+
     rafRef.current = requestAnimationFrame(tick);
 
     return () => {
       if (rafRef.current) cancelAnimationFrame(rafRef.current);
     };
-  }, [audioUrl, audioVolume, playing, totalDuration]);
+  }, [
+    aspect.height,
+    aspect.width,
+    audioUrl,
+    audioVolume,
+    clips,
+    pauseAllVideos,
+    playing,
+    renderFrameAt,
+    totalDuration,
+    videoMuted,
+    videoVolume,
+  ]);
+
+  function handleTogglePlay() {
+    if (playing) {
+      setPlaying(false);
+      pauseAllVideos();
+      return;
+    }
+
+    const startAt = playheadRef.current >= totalDuration - 0.05 ? 0 : playheadRef.current;
+    playheadRef.current = startAt;
+    setPlayhead(startAt);
+
+    // Trigger video.play() synchronously inside user click gesture so mobile browsers allow audio
+    const active = findActiveClipAtTime(clips, startAt);
+    if (active) {
+      const v = videoElMapRef.current.get(active.clip.sourceUrl);
+      if (v) {
+        v.muted = videoMuted;
+        v.volume = videoVolume / 100;
+        if (Math.abs(v.currentTime - active.localTime) > 0.12) {
+          v.currentTime = active.localTime;
+        }
+        activeClipIdRef.current = active.clip.id;
+        v.play().catch(() => {
+          pushToast("Tap Play again to start audio playback.", "info");
+        });
+      }
+    }
+
+    if (audioElRef.current && audioUrl) {
+      audioElRef.current.volume = audioVolume / 100;
+      audioElRef.current.currentTime = startAt;
+      audioElRef.current.play().catch(() => {});
+    }
+
+    setPlaying(true);
+  }
 
   async function handleAddVideoFile(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
-    if (!file.type.startsWith("video/")) {
-      pushToast("Choose an MP4 or WebM video file.", "error");
+    if (!isVideoFile(file)) {
+      pushToast("Choose an MP4, WebM, or MOV video file.", "error");
       return;
     }
 
     const url = URL.createObjectURL(file);
-    const v = getOrCreateVideoElement(url);
 
-    await new Promise<void>((resolve) => {
-      v.onloadedmetadata = () => resolve();
-      v.onerror = () => resolve();
+    // Probe real video duration with a temporary element before mounting on timeline
+    const probe = document.createElement("video");
+    probe.preload = "metadata";
+    probe.playsInline = true;
+    probe.muted = true;
+    probe.src = url;
+
+    const dur = await new Promise<number>((resolve) => {
+      const done = () => {
+        const d =
+          Number.isFinite(probe.duration) && probe.duration > 0
+            ? Number(probe.duration.toFixed(2))
+            : 5;
+        resolve(Math.max(0.5, d));
+      };
+      probe.onloadedmetadata = done;
+      probe.onerror = () => resolve(5);
+      setTimeout(done, 2500);
     });
+    probe.removeAttribute("src");
+    probe.load();
 
-    const dur = Math.max(1, Number((v.duration || 5).toFixed(2)));
     const nextClip: TimelineVideoClip = {
       id: `clip-${Date.now().toString(36)}`,
       label: file.name.replace(/\.[^.]+$/, "").slice(0, 22),
@@ -311,14 +471,22 @@ export function VideoTimelineEditor() {
       accentColor: CLIP_COLORS[clips.length % CLIP_COLORS.length],
     };
 
-    setClips((prev) => recalculateClipStarts([...prev, nextClip]));
+    setClips((prev) => {
+      const updated = recalculateClipStarts([...prev, nextClip]);
+      const inserted = updated.find((c) => c.id === nextClip.id);
+      if (inserted && prev.length === 0) {
+        playheadRef.current = 0;
+        setPlayhead(0);
+      }
+      return updated;
+    });
     setSelectedClipId(nextClip.id);
     pushToast(`Added "${nextClip.label}" (${formatTimecode(dur)})`, "success");
   }
 
   /**
-   * Generates a real 5-second animated WebM video clip locally so users can
-   * test splitting, trimming, overlays, and 180p–4K export immediately.
+   * Generates a real 4.5-second animated WebM video clip locally so users can
+   * test splitting, trimming, overlays, and export immediately.
    */
   async function handleGenerateDemoClip() {
     if (typeof MediaRecorder === "undefined") {
@@ -359,7 +527,6 @@ export function VideoTimelineEditor() {
           ctx.fillStyle = "#111111";
           ctx.fillRect(0, 0, off.width, off.height);
 
-          // Animated neo-brutalist broadcast bars
           for (let i = 0; i < 6; i++) {
             const x = ((i * 180 + elapsed * 0.14) % (off.width + 180)) - 140;
             ctx.fillStyle = i % 2 === 0 ? "#2554FF" : "#C8FF00";
@@ -385,11 +552,6 @@ export function VideoTimelineEditor() {
 
       const blob = await done;
       const url = URL.createObjectURL(blob);
-      const v = getOrCreateVideoElement(url);
-      await new Promise<void>((r) => {
-        v.onloadedmetadata = () => r();
-        setTimeout(r, 400);
-      });
 
       const nextClip: TimelineVideoClip = {
         id: `demo-${Date.now().toString(36)}`,
@@ -428,8 +590,41 @@ export function VideoTimelineEditor() {
     pushToast(`Split clip at ${formatTimecode(playhead)}`, "success");
   }
 
+  function handleUpdateSelectedClip(patch: {
+    inOffset?: number;
+    duration?: number;
+  }) {
+    if (!selectedClipId) return;
+    setClips((prev) =>
+      recalculateClipStarts(
+        prev.map((clip) => {
+          if (clip.id !== selectedClipId) return clip;
+          const nextIn = Math.max(
+            0,
+            Math.min(
+              patch.inOffset ?? clip.inOffset,
+              Math.max(0, clip.sourceDuration - 0.5)
+            )
+          );
+          const maxDur = Math.max(0.5, clip.sourceDuration - nextIn);
+          const nextDur = Math.max(
+            0.5,
+            Math.min(patch.duration ?? clip.duration, maxDur)
+          );
+          return {
+            ...clip,
+            inOffset: Number(nextIn.toFixed(2)),
+            duration: Number(nextDur.toFixed(2)),
+          };
+        })
+      )
+    );
+  }
+
   function handleDeleteSelectedClip() {
     if (!selectedClipId) return;
+    setPlaying(false);
+    pauseAllVideos();
     setClips((prev) =>
       recalculateClipStarts(prev.filter((c) => c.id !== selectedClipId))
     );
@@ -438,7 +633,9 @@ export function VideoTimelineEditor() {
 
   function handleAddOverlay(type: "text" | "badge") {
     const id = `ov-${Date.now().toString(36)}`;
-    const start = Number(Math.min(playhead, Math.max(0, totalDuration - 1)).toFixed(1));
+    const start = Number(
+      Math.min(playhead, Math.max(0, totalDuration - 1)).toFixed(1)
+    );
     const end = Number(Math.min(totalDuration, start + 3).toFixed(1));
     const item: TimedOverlayItem =
       type === "text"
@@ -499,8 +696,13 @@ export function VideoTimelineEditor() {
     }
 
     setPlaying(false);
+    pauseAllVideos();
     setExportingPreset(preset.label);
     setExportProgress(5);
+
+    let audioCtx: AudioContext | null = null;
+    const exportVideos = new Map<string, HTMLVideoElement>();
+    let exportBgAudio: HTMLAudioElement | null = null;
 
     try {
       const { width, height } = computeScaledDimensions(
@@ -513,10 +715,56 @@ export function VideoTimelineEditor() {
       exportCanvas.height = height;
 
       const stream = exportCanvas.captureStream(30);
+
+      // Prepare dedicated offscreen video elements + Web Audio mix so exported video keeps full sound
+      try {
+        audioCtx = new AudioContext();
+        const dest = audioCtx.createMediaStreamDestination();
+
+        for (const srcUrl of uniqueSourceUrls) {
+          const ev = document.createElement("video");
+          ev.src = srcUrl;
+          ev.playsInline = true;
+          ev.muted = videoMuted;
+          ev.volume = videoVolume / 100;
+          ev.preload = "auto";
+          exportVideos.set(srcUrl, ev);
+          try {
+            const srcNode = audioCtx.createMediaElementSource(ev);
+            const gain = audioCtx.createGain();
+            gain.gain.value = videoMuted ? 0 : videoVolume / 100;
+            srcNode.connect(gain);
+            gain.connect(dest);
+          } catch {
+            // ignore if audio cannot be routed
+          }
+        }
+
+        if (audioUrl) {
+          exportBgAudio = document.createElement("audio");
+          exportBgAudio.src = audioUrl;
+          exportBgAudio.preload = "auto";
+          try {
+            const bgSrc = audioCtx.createMediaElementSource(exportBgAudio);
+            const bgGain = audioCtx.createGain();
+            bgGain.gain.value = audioVolume / 100;
+            bgSrc.connect(bgGain);
+            bgGain.connect(dest);
+          } catch {
+            // ignore
+          }
+        }
+
+        dest.stream.getAudioTracks().forEach((track) => stream.addTrack(track));
+      } catch {
+        // Fallback to existing video elements without audio mix
+      }
+
       const mimeCandidates = [
         "video/mp4;codecs=avc1.42E01E,mp4a.40.2",
         "video/mp4",
         "video/webm;codecs=vp9,opus",
+        "video/webm;codecs=vp8,opus",
         "video/webm",
       ];
       const mimeType =
@@ -536,9 +784,18 @@ export function VideoTimelineEditor() {
         recorder.onstop = () => resolve(new Blob(chunks, { type: mimeType }));
       });
 
+      const ctx = exportCanvas.getContext("2d");
+      if (!ctx) throw new Error("Canvas context unavailable");
+
       recorder.start(200);
+      if (exportBgAudio) {
+        exportBgAudio.currentTime = 0;
+        exportBgAudio.play().catch(() => {});
+      }
+
       const exportStart = performance.now();
       const targetMs = totalDuration * 1000;
+      let currentExportClipId: string | null = null;
 
       await new Promise<void>((resolve) => {
         const step = (now: number) => {
@@ -546,14 +803,69 @@ export function VideoTimelineEditor() {
           const t = Math.min(totalDuration, elapsedSec);
 
           const active = findActiveClipAtTime(clips, t);
+          ctx.fillStyle = "#141412";
+          ctx.fillRect(0, 0, width, height);
+
           if (active) {
-            const v = getOrCreateVideoElement(active.clip.sourceUrl);
-            if (Math.abs(v.currentTime - active.localTime) > 0.12) {
-              v.currentTime = active.localTime;
+            const v =
+              exportVideos.get(active.clip.sourceUrl) ??
+              videoElMapRef.current.get(active.clip.sourceUrl);
+            if (v) {
+              if (currentExportClipId !== active.clip.id) {
+                exportVideos.forEach((other, k) => {
+                  if (k !== active.clip.sourceUrl && !other.paused) other.pause();
+                });
+                currentExportClipId = active.clip.id;
+                v.currentTime = active.localTime;
+                v.play().catch(() => {});
+              }
+              if (v.readyState >= 2 && v.videoWidth > 0) {
+                ctx.save();
+                ctx.filter = `brightness(${brightness}%) contrast(${contrast}%) saturate(${saturation}%)`;
+                const scale = Math.max(width / v.videoWidth, height / v.videoHeight);
+                const drawW = v.videoWidth * scale;
+                const drawH = v.videoHeight * scale;
+                ctx.drawImage(
+                  v,
+                  (width - drawW) / 2,
+                  (height - drawH) / 2,
+                  drawW,
+                  drawH
+                );
+                ctx.restore();
+              }
             }
           }
 
-          renderFrameAt(exportCanvas, t, width, height);
+          // Render timed overlays on export frame
+          const activeOverlays = getActiveOverlaysAtTime(overlays, t);
+          const scaleFactor = width / aspect.width;
+          for (const ov of activeOverlays) {
+            ctx.save();
+            const x = (ov.xPct / 100) * width;
+            const y = (ov.yPct / 100) * height;
+            const fs = Math.round(ov.fontSize * scaleFactor);
+            ctx.font = `700 ${fs}px "Space Grotesk", sans-serif`;
+            ctx.textBaseline = "top";
+            const metrics = ctx.measureText(ov.text);
+            const padX = Math.round(20 * scaleFactor);
+            const padY = Math.round(12 * scaleFactor);
+            const boxW = Math.min(width - x - 16, metrics.width + padX * 2);
+            const boxH = fs + padY * 2;
+            const shadowOff = Math.max(4, Math.round(6 * scaleFactor));
+
+            ctx.fillStyle = "#111111";
+            ctx.fillRect(x + shadowOff, y + shadowOff, boxW, boxH);
+            ctx.fillStyle = ov.bgColor;
+            ctx.fillRect(x, y, boxW, boxH);
+            ctx.lineWidth = Math.max(2, Math.round(3 * scaleFactor));
+            ctx.strokeStyle = ov.type === "text" ? "#C8FF00" : "#111111";
+            ctx.strokeRect(x, y, boxW, boxH);
+            ctx.fillStyle = ov.color;
+            ctx.fillText(ov.text, x + padX, y + padY);
+            ctx.restore();
+          }
+
           setExportProgress(
             Math.min(98, Math.round((t / Math.max(0.1, totalDuration)) * 100))
           );
@@ -561,6 +873,8 @@ export function VideoTimelineEditor() {
           if (now - exportStart < targetMs) {
             requestAnimationFrame(step);
           } else {
+            exportVideos.forEach((ev) => ev.pause());
+            exportBgAudio?.pause();
             recorder.stop();
             resolve();
           }
@@ -596,6 +910,18 @@ export function VideoTimelineEditor() {
         "error"
       );
     } finally {
+      exportVideos.forEach((ev) => {
+        ev.pause();
+        ev.removeAttribute("src");
+        ev.load();
+      });
+      if (exportBgAudio) {
+        exportBgAudio.pause();
+        exportBgAudio.removeAttribute("src");
+      }
+      if (audioCtx) {
+        await audioCtx.close().catch(() => {});
+      }
       setExportingPreset(null);
       setExportProgress(0);
     }
@@ -603,6 +929,41 @@ export function VideoTimelineEditor() {
 
   return (
     <div className="space-y-5">
+      {/* Mounted DOM media elements so desktop & mobile browsers decode video frames and play original sound */}
+      <div
+        aria-hidden="true"
+        className="fixed w-px h-px opacity-0 pointer-events-none overflow-hidden"
+      >
+        {uniqueSourceUrls.map((url) => (
+          <video
+            key={url}
+            src={url}
+            playsInline
+            preload="auto"
+            ref={(el) => {
+              if (el) {
+                el.muted = videoMuted;
+                el.volume = videoVolume / 100;
+                videoElMapRef.current.set(url, el);
+              } else {
+                videoElMapRef.current.delete(url);
+              }
+            }}
+            onLoadedData={() => {
+              const canvas = canvasRef.current;
+              if (canvas && !playing) {
+                renderFrameAt(
+                  canvas,
+                  playheadRef.current,
+                  aspect.width,
+                  aspect.height
+                );
+              }
+            }}
+          />
+        ))}
+      </div>
+
       {audioUrl && <audio ref={audioElRef} src={audioUrl} className="hidden" />}
 
       {/* Preview Stage + Right Inspector */}
@@ -643,7 +1004,7 @@ export function VideoTimelineEditor() {
                 <span>Add Video</span>
                 <input
                   type="file"
-                  accept="video/*"
+                  accept="video/*,.mp4,.mov,.webm"
                   className="sr-only"
                   onChange={handleAddVideoFile}
                 />
@@ -658,13 +1019,13 @@ export function VideoTimelineEditor() {
             />
           </div>
 
-          {/* Transport Controls */}
+          {/* Transport & Sound Controls */}
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <Button
                 variant="primary"
                 size="sm"
-                onClick={() => setPlaying((p) => !p)}
+                onClick={handleTogglePlay}
               >
                 {playing ? <PauseIcon size={15} /> : <PlayIcon size={15} />}
                 <span>{playing ? "Pause" : "Play"}</span>
@@ -683,21 +1044,110 @@ export function VideoTimelineEditor() {
               </span>
             </div>
 
-            {selectedClip && (
-              <Button
-                variant="danger"
-                size="sm"
-                onClick={handleDeleteSelectedClip}
-              >
-                <TrashIcon size={14} />
-                <span>Remove Clip</span>
-              </Button>
-            )}
+            <div className="flex flex-wrap items-center gap-2.5">
+              {clips.length > 0 && (
+                <div className="flex items-center gap-2">
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => setVideoMuted((m) => !m)}
+                  >
+                    <WaveformIcon size={14} />
+                    <span>{videoMuted ? "Muted" : `${videoVolume}%`}</span>
+                  </Button>
+                  <input
+                    type="range"
+                    aria-label="Video sound volume"
+                    min={0}
+                    max={100}
+                    value={videoMuted ? 0 : videoVolume}
+                    onChange={(e) => {
+                      const v = Number(e.target.value);
+                      setVideoVolume(v);
+                      setVideoMuted(v === 0);
+                    }}
+                    className="brutal-range w-24"
+                  />
+                </div>
+              )}
+
+              {selectedClip && (
+                <Button
+                  variant="danger"
+                  size="sm"
+                  onClick={handleDeleteSelectedClip}
+                >
+                  <TrashIcon size={14} />
+                  <span>Remove Clip</span>
+                </Button>
+              )}
+            </div>
           </div>
         </div>
 
-        {/* Right Inspector: Overlays, Grading, Export */}
+        {/* Right Inspector: Selected Clip, Overlays, Grading, Export */}
         <div className="xl:col-span-4 space-y-5">
+          {/* Selected Video Clip Trim Controls */}
+          {selectedClip && (
+            <div className="brutal-panel p-4 sm:p-5 space-y-3">
+              <div className="flex items-center justify-between pb-2 border-b-2 border-[var(--border-color)]">
+                <h2 className="text-sm font-bold truncate">
+                  Clip: {selectedClip.label}
+                </h2>
+                <Badge tone="lime">
+                  {formatTimecode(selectedClip.duration)}
+                </Badge>
+              </div>
+              <div className="space-y-2.5">
+                <div>
+                  <div className="flex justify-between text-xs font-bold mb-1">
+                    <span>Trim In Point</span>
+                    <span className="tabular-nums-mono">
+                      {selectedClip.inOffset.toFixed(1)}s
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={Math.max(0, selectedClip.sourceDuration - 0.5)}
+                    step={0.1}
+                    value={selectedClip.inOffset}
+                    onChange={(e) =>
+                      handleUpdateSelectedClip({
+                        inOffset: Number(e.target.value),
+                      })
+                    }
+                    className="brutal-range"
+                  />
+                </div>
+                <div>
+                  <div className="flex justify-between text-xs font-bold mb-1">
+                    <span>Clip Length</span>
+                    <span className="tabular-nums-mono">
+                      {selectedClip.duration.toFixed(1)}s
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0.5}
+                    max={Math.max(
+                      0.5,
+                      selectedClip.sourceDuration - selectedClip.inOffset
+                    )}
+                    step={0.1}
+                    value={selectedClip.duration}
+                    onChange={(e) =>
+                      handleUpdateSelectedClip({
+                        duration: Number(e.target.value),
+                      })
+                    }
+                    className="brutal-range"
+                  />
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* Timed Overlay Controls */}
           <div className="brutal-panel p-4 sm:p-5 space-y-3.5">
             <div className="flex items-center justify-between pb-2.5 border-b-2 border-[var(--border-color)]">
@@ -897,15 +1347,13 @@ export function VideoTimelineEditor() {
             </div>
 
             <div className="grid grid-cols-3 gap-2">
-              {RESOLUTION_PRESETS.map((preset) => (
+              {RESOLUTION_PRESETS.filter(
+                (p) => p.key === "480p" || p.key === "720p" || p.key === "1080p"
+              ).map((preset) => (
                 <Button
                   key={preset.key}
                   size="sm"
-                  variant={
-                    preset.key === "1080p" || preset.key === "4k"
-                      ? "primary"
-                      : "secondary"
-                  }
+                  variant={preset.key === "1080p" ? "primary" : "secondary"}
                   disabled={Boolean(exportingPreset) || clips.length === 0}
                   onClick={() => handleExportTimeline(preset)}
                   className="tabular-nums-mono"
@@ -953,7 +1401,10 @@ export function VideoTimelineEditor() {
           value={playhead}
           onChange={(e) => {
             setPlaying(false);
-            setPlayhead(Number(e.target.value));
+            pauseAllVideos();
+            const next = Number(e.target.value);
+            playheadRef.current = next;
+            setPlayhead(next);
           }}
           className="brutal-range"
         />
@@ -980,7 +1431,10 @@ export function VideoTimelineEditor() {
                     key={clip.id}
                     type="button"
                     onClick={() => {
+                      setPlaying(false);
+                      pauseAllVideos();
                       setSelectedClipId(clip.id);
+                      playheadRef.current = clip.startTime;
                       setPlayhead(clip.startTime);
                     }}
                     style={{
@@ -1014,6 +1468,7 @@ export function VideoTimelineEditor() {
                 type="button"
                 onClick={() => {
                   setSelectedOverlayId(ov.id);
+                  playheadRef.current = ov.startTime;
                   setPlayhead(ov.startTime);
                 }}
                 className={[

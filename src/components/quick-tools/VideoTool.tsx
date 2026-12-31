@@ -39,7 +39,10 @@ export function VideoTool() {
   }, [videoUrl]);
 
   function handleSelectFile(selected: File) {
-    if (!selected.type.startsWith("video/")) {
+    const isVideo =
+      selected.type.startsWith("video/") ||
+      /\.(mp4|webm|mov|m4v|ogg|mkv|3gp)$/i.test(selected.name);
+    if (!isVideo) {
       pushToast("Please choose an MP4, WebM, or MOV video file.", "error");
       return;
     }
@@ -49,17 +52,22 @@ export function VideoTool() {
     setCurrentTime(0);
     setTrimStart(0);
     setTrimEnd(0);
+    setPlaying(false);
   }
 
   function togglePlay() {
     const v = videoRef.current;
     if (!v) return;
     if (v.paused) {
-      if (v.currentTime < trimStart || v.currentTime >= trimEnd) {
+      if (v.currentTime < trimStart || (trimEnd > 0 && v.currentTime >= trimEnd)) {
         v.currentTime = trimStart;
       }
-      v.play();
-      setPlaying(true);
+      v.muted = false;
+      v.play()
+        .then(() => setPlaying(true))
+        .catch(() => {
+          pushToast("Could not start playback. Tap the video player directly.", "error");
+        });
     } else {
       v.pause();
       setPlaying(false);
@@ -110,17 +118,50 @@ export function VideoTool() {
     setExporting(true);
     setExportProgress(5);
 
+    let audioCtx: AudioContext | null = null;
+    const exportVideo = document.createElement("video");
+    exportVideo.src = videoUrl || "";
+    exportVideo.playsInline = true;
+    exportVideo.muted = false;
+    exportVideo.preload = "auto";
+
     try {
+      await new Promise<void>((resolve, reject) => {
+        exportVideo.onloadedmetadata = () => resolve();
+        exportVideo.onerror = () => reject(new Error("Could not decode video for export."));
+      });
+
       const canvas = document.createElement("canvas");
-      canvas.width = v.videoWidth || 1280;
-      canvas.height = v.videoHeight || 720;
+      canvas.width = exportVideo.videoWidth || v.videoWidth || 1280;
+      canvas.height = exportVideo.videoHeight || v.videoHeight || 720;
       const ctx = canvas.getContext("2d");
       if (!ctx) throw new Error("Canvas unavailable");
 
       const stream = canvas.captureStream(30);
-      const mimeType = MediaRecorder.isTypeSupported("video/webm;codecs=vp9")
-        ? "video/webm;codecs=vp9"
-        : "video/webm";
+
+      // Attach original audio track so trimmed clip keeps sound
+      try {
+        audioCtx = new AudioContext();
+        const srcNode = audioCtx.createMediaElementSource(exportVideo);
+        const destNode = audioCtx.createMediaStreamDestination();
+        srcNode.connect(destNode);
+        destNode.stream.getAudioTracks().forEach((track) => stream.addTrack(track));
+      } catch {
+        // Proceed with video-only track if audio routing is unavailable
+      }
+
+      const mimeCandidates = [
+        "video/mp4;codecs=avc1.42E01E,mp4a.40.2",
+        "video/mp4",
+        "video/webm;codecs=vp9,opus",
+        "video/webm;codecs=vp8,opus",
+        "video/webm",
+      ];
+      const mimeType =
+        mimeCandidates.find((m) => MediaRecorder.isTypeSupported(m)) ||
+        "video/webm";
+      const ext = mimeType.includes("mp4") ? "mp4" : "webm";
+
       const recorder = new MediaRecorder(stream, { mimeType });
       const chunks: Blob[] = [];
 
@@ -129,29 +170,29 @@ export function VideoTool() {
       };
 
       const donePromise = new Promise<Blob>((resolve) => {
-        recorder.onstop = () => resolve(new Blob(chunks, { type: "video/webm" }));
+        recorder.onstop = () => resolve(new Blob(chunks, { type: mimeType }));
       });
 
       v.pause();
-      v.currentTime = trimStart;
+      exportVideo.currentTime = trimStart;
       await new Promise<void>((res) => {
-        v.onseeked = () => res();
+        exportVideo.onseeked = () => res();
       });
 
-      recorder.start();
-      await v.play();
+      recorder.start(200);
+      await exportVideo.play();
 
       const clipLen = trimEnd - trimStart;
       const drawLoop = () => {
-        if (!v || v.currentTime >= trimEnd || v.ended) {
-          v.pause();
+        if (exportVideo.currentTime >= trimEnd || exportVideo.ended) {
+          exportVideo.pause();
           if (recorder.state !== "inactive") recorder.stop();
           return;
         }
-        ctx.drawImage(v, 0, 0, canvas.width, canvas.height);
+        ctx.drawImage(exportVideo, 0, 0, canvas.width, canvas.height);
         const pct = Math.min(
           98,
-          Math.round(((v.currentTime - trimStart) / Math.max(0.1, clipLen)) * 100)
+          Math.round(((exportVideo.currentTime - trimStart) / Math.max(0.1, clipLen)) * 100)
         );
         setExportProgress(pct);
         requestAnimationFrame(drawLoop);
@@ -162,7 +203,7 @@ export function VideoTool() {
       setExportProgress(100);
 
       const base = file.name.replace(/\.[^.]+$/, "");
-      triggerBlobDownload(outputBlob, `${base}-trimmed.webm`);
+      triggerBlobDownload(outputBlob, `${base}-trimmed.${ext}`);
 
       await recordJob({
         jobType: "video_trim",
@@ -171,16 +212,22 @@ export function VideoTool() {
         status: "completed",
         progress: 100,
         inputParams: { trimStart, trimEnd },
-        outputResult: { sizeBytes: outputBlob.size, format: "video/webm" },
+        outputResult: { sizeBytes: outputBlob.size, format: mimeType },
       });
 
-      pushToast("Trimmed WebM clip exported", "success");
+      pushToast(`Trimmed ${ext.toUpperCase()} clip exported with audio`, "success");
     } catch (err) {
       pushToast(
         err instanceof Error ? err.message : "Clip export failed",
         "error"
       );
     } finally {
+      exportVideo.pause();
+      exportVideo.removeAttribute("src");
+      exportVideo.load();
+      if (audioCtx) {
+        await audioCtx.close().catch(() => {});
+      }
       setExporting(false);
       setPlaying(false);
     }
@@ -212,7 +259,11 @@ export function VideoTool() {
               <video
                 ref={videoRef}
                 src={videoUrl}
+                controls
                 playsInline
+                onPlay={() => setPlaying(true)}
+                onPause={() => setPlaying(false)}
+                onEnded={() => setPlaying(false)}
                 onLoadedMetadata={(e) => {
                   const d = e.currentTarget.duration;
                   setDuration(d);
@@ -343,7 +394,7 @@ export function VideoTool() {
             onClick={handleExportTrimmedClip}
           >
             <DownloadIcon size={18} />
-            <span>{exporting ? "Exporting Clip..." : "Export Trimmed WebM"}</span>
+            <span>{exporting ? "Exporting Clip..." : "Export Trimmed Video"}</span>
           </Button>
         </div>
       </div>

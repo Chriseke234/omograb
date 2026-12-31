@@ -22,8 +22,14 @@ const ALLOWED_MEDIA_HOSTS = new Set([
   "facebook.com",
   "www.facebook.com",
   "m.facebook.com",
+  "mbasic.facebook.com",
   "web.facebook.com",
+  "l.facebook.com",
+  "business.facebook.com",
+  "fb.com",
+  "www.fb.com",
   "fb.watch",
+  "www.fb.watch",
   "pinterest.com",
   "www.pinterest.com",
   "in.pinterest.com",
@@ -50,6 +56,7 @@ const ALLOWED_DOWNLOAD_CDN_PATTERNS = [
   /^[a-z0-9-]+\.pinimg\.com$/i,
   /^v\.pinimg\.com$/i,
   /^[a-z0-9.-]+\.fbcdn\.net$/i,
+  /^images\.unsplash\.com$/i,
 ];
 
 export type MediaProvider =
@@ -105,7 +112,13 @@ export function validateAuthorisedMediaUrl(rawUrl: string): {
   if (host === "x.com" || host === "www.x.com" || host.includes("twitter.com")) {
     return { valid: true, url: parsed, provider: "twitter" };
   }
-  if (host.includes("facebook.com") || host === "fb.watch") {
+  if (
+    host.includes("facebook.com") ||
+    host === "fb.watch" ||
+    host === "www.fb.watch" ||
+    host === "fb.com" ||
+    host === "www.fb.com"
+  ) {
     return { valid: true, url: parsed, provider: "facebook" };
   }
   if (host.includes("pinterest.com") || host === "pin.it") {

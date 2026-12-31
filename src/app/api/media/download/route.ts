@@ -36,11 +36,18 @@ export async function GET(request: Request) {
     "omograb-video.mp4";
 
   try {
+    const upstreamHeaders: Record<string, string> = {
+      "User-Agent":
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+      Accept: "*/*",
+    };
+    if (check.url.hostname.toLowerCase().endsWith(".fbcdn.net")) {
+      upstreamHeaders.Referer = "https://www.facebook.com/";
+    }
+
     const upstream = await fetch(check.url.toString(), {
-      headers: {
-        "User-Agent":
-          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-      },
+      headers: upstreamHeaders,
+      redirect: "follow",
     });
 
     if (!upstream.ok || !upstream.body) {
@@ -54,10 +61,11 @@ export async function GET(request: Request) {
       upstream.headers.get("content-type") || "video/mp4";
     if (
       !contentType.startsWith("video/") &&
+      !contentType.startsWith("image/") &&
       !contentType.startsWith("application/octet-stream")
     ) {
       return NextResponse.json(
-        { error: "Source URL did not return a downloadable video stream." },
+        { error: "Source URL did not return a downloadable media stream." },
         { status: 422 }
       );
     }

@@ -1,5 +1,5 @@
-import { QuickToolsWorkbench } from "@/components/quick-tools/QuickToolsWorkbench";
+import { IntegrationsHub } from "@/components/integrations/IntegrationsHub";
 
 export default function HomePage() {
-  return <QuickToolsWorkbench />;
+  return <IntegrationsHub />;
 }

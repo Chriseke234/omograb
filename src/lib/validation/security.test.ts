@@ -20,6 +20,18 @@ describe("SSRF & Media URL Validators", () => {
     ).toMatchObject({ valid: true, provider: "facebook" });
 
     expect(
+      validateAuthorisedMediaUrl("https://www.fb.watch/abc123xyz/")
+    ).toMatchObject({ valid: true, provider: "facebook" });
+
+    expect(
+      validateAuthorisedMediaUrl("https://mbasic.facebook.com/watch/?v=123456")
+    ).toMatchObject({ valid: true, provider: "facebook" });
+
+    expect(
+      validateAuthorisedMediaUrl("https://fb.com/share/v/abc123/")
+    ).toMatchObject({ valid: true, provider: "facebook" });
+
+    expect(
       validateAuthorisedMediaUrl("https://www.pinterest.com/pin/123456789/")
     ).toMatchObject({ valid: true, provider: "pinterest" });
 

@@ -1,21 +1,10 @@
 "use client";
 
 import React, { useState } from "react";
-import { useRouter } from "next/navigation";
-import {
-  DownloadIcon,
-  LayersIcon,
-  LinkPlugIcon,
-} from "@/components/icons/Icons";
+import { DownloadIcon, LinkPlugIcon } from "@/components/icons/Icons";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { useToast } from "@/components/ui/ToastProvider";
-import { formatBytes, triggerBlobDownload } from "@/lib/media/format";
-import {
-  RESOLUTION_PRESETS,
-  transcodeVideoToResolution,
-  type ResolutionPreset,
-} from "@/lib/media/video-scaler";
 import { recordJob, resolveAuthorisedMedia } from "@/services/api";
 
 export interface VideoDownloadOption {
@@ -24,6 +13,7 @@ export interface VideoDownloadOption {
   format: string;
   directUrl: string;
   downloadUrl: string;
+  height?: number;
 }
 
 export interface ResolvedSocialMedia {
@@ -38,6 +28,19 @@ export interface ResolvedSocialMedia {
   note?: string;
 }
 
+interface QualityChoice {
+  key: "480p" | "720p" | "1080p";
+  label: string;
+  subtitle: string;
+  targetHeight: number;
+}
+
+const QUALITY_CHOICES: QualityChoice[] = [
+  { key: "480p", label: "480p", subtitle: "Standard · Smaller file", targetHeight: 480 },
+  { key: "720p", label: "720p", subtitle: "HD · Balanced", targetHeight: 720 },
+  { key: "1080p", label: "1080p", subtitle: "Full HD · Best quality", targetHeight: 1080 },
+];
+
 function formatProviderName(provider: string): string {
   if (provider.includes("twitter")) return "Twitter / X";
   if (provider.includes("facebook")) return "Facebook";
@@ -48,21 +51,102 @@ function formatProviderName(provider: string): string {
   return "Media";
 }
 
+/**
+ * Estimates the vertical pixel resolution of a resolved stream option
+ * so 480p / 720p / 1080p picks the closest native MP4 stream.
+ */
+function inferStreamHeight(opt: VideoDownloadOption, index: number, total: number): number {
+  if (opt.height && opt.height > 0) return opt.height;
+
+  const q = opt.quality.toLowerCase();
+  const dimMatch = q.match(/(\d{3,4})x(\d{3,4})/);
+  if (dimMatch) {
+    const w = Number(dimMatch[1]);
+    const h = Number(dimMatch[2]);
+    // Use the shorter side as the standard "p" rating (works for both portrait & landscape)
+    return Math.min(w, h);
+  }
+  const pMatch = q.match(/(\d{3,4})p/);
+  if (pMatch) return Number(pMatch[1]);
+
+  if (q.includes("1080") || q.includes("full hd")) return 1080;
+  if (q.includes("hd")) return 720;
+  if (q.includes("sd")) return 480;
+
+  // Streams are ordered highest quality first by the resolver
+  if (total === 1) return 720;
+  if (index === 0) return 1080;
+  if (index === total - 1) return 480;
+  return 720;
+}
+
+/**
+ * Selects the best native MP4 stream for the requested resolution preset.
+ */
+function pickStreamForQuality(
+  options: VideoDownloadOption[],
+  choice: QualityChoice
+): VideoDownloadOption {
+  if (options.length === 1) return options[0];
+
+  const scored = options.map((opt, idx) => ({
+    opt,
+    height: inferStreamHeight(opt, idx, options.length),
+  }));
+
+  if (choice.key === "480p") {
+    // Prefer closest stream <= 540p, otherwise lowest available resolution
+    const sdCandidates = scored
+      .filter((s) => s.height <= 540)
+      .sort((a, b) => Math.abs(a.height - 480) - Math.abs(b.height - 480));
+    if (sdCandidates.length > 0) return sdCandidates[0].opt;
+    return [...scored].sort((a, b) => a.height - b.height)[0].opt;
+  }
+
+  if (choice.key === "1080p") {
+    // Always pick highest available quality stream
+    return [...scored].sort((a, b) => b.height - a.height)[0].opt;
+  }
+
+  // 720p: pick closest to 720p
+  return [...scored].sort(
+    (a, b) => Math.abs(a.height - 720) - Math.abs(b.height - 720)
+  )[0].opt;
+}
+
+function buildQualityDownloadUrl(
+  directUrl: string,
+  title: string,
+  qualityKey: string
+): string {
+  const safeBase =
+    title
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "")
+      .slice(0, 42) || "omograb-video";
+  return `/api/media/download?url=${encodeURIComponent(
+    directUrl
+  )}&filename=${encodeURIComponent(`${safeBase}-${qualityKey}.mp4`)}`;
+}
+
 export function SocialVideoDownloader() {
-  const router = useRouter();
   const { pushToast } = useToast();
 
   const [mediaUrl, setMediaUrl] = useState("");
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<ResolvedSocialMedia | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [scalingPreset, setScalingPreset] = useState<string | null>(null);
-  const [scaleProgress, setScaleProgress] = useState(0);
+  const [showQualityPicker, setShowQualityPicker] = useState(false);
+  const [downloadingQuality, setDownloadingQuality] = useState<string | null>(
+    null
+  );
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
     setResult(null);
+    setShowQualityPicker(false);
     if (!mediaUrl.trim()) return;
 
     setLoading(true);
@@ -83,7 +167,7 @@ export function SocialVideoDownloader() {
       });
 
       if (data.downloadOptions && data.downloadOptions.length > 0) {
-        pushToast("Video ready to download", "success");
+        pushToast("Video ready — tap Download to choose quality", "success");
       } else {
         pushToast("Media details loaded", "info");
       }
@@ -94,75 +178,47 @@ export function SocialVideoDownloader() {
     }
   }
 
-  async function handleResolutionDownload(preset: ResolutionPreset) {
+  function handleQualityDownload(choice: QualityChoice) {
     if (!result?.downloadOptions || result.downloadOptions.length === 0) return;
 
-    // If a native stream already matches this exact resolution, download directly
-    const exactNative = result.downloadOptions.find((opt) =>
-      opt.quality.toLowerCase().includes(preset.label.toLowerCase())
+    const chosenStream = pickStreamForQuality(result.downloadOptions, choice);
+    const downloadHref = buildQualityDownloadUrl(
+      chosenStream.directUrl,
+      result.title,
+      choice.key
     );
-    if (exactNative) {
-      window.location.href = exactNative.downloadUrl;
-      pushToast(`Downloading native ${preset.label} MP4`, "success");
-      return;
-    }
 
-    // Otherwise transcode & scale from the highest-quality native source stream
-    const bestSource = result.downloadOptions[0];
-    setScalingPreset(preset.label);
-    setScaleProgress(5);
-    try {
-      const { blob, width, height, extension } =
-        await transcodeVideoToResolution(
-          bestSource.downloadUrl,
-          preset,
-          setScaleProgress
-        );
+    setDownloadingQuality(choice.key);
 
-      const base =
-        result.title
-          .toLowerCase()
-          .replace(/[^a-z0-9]+/g, "-")
-          .replace(/^-|-$/g, "")
-          .slice(0, 40) || "omograb-video";
-      triggerBlobDownload(blob, `${base}-${preset.key}.${extension}`);
+    // Trigger native browser download (works directly on iOS Safari, Android Chrome, and Desktop)
+    const link = document.createElement("a");
+    link.href = downloadHref;
+    link.setAttribute("download", "");
+    link.rel = "noopener noreferrer";
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
 
-      await recordJob({
-        jobType: "video_trim",
-        title: `Exported ${preset.label} (${width}×${height}) from ${formatProviderName(result.provider)}`,
-        engine: "resolution_scaler",
-        status: "completed",
-        progress: 100,
-        inputParams: { resolution: preset.label, width, height },
-        outputResult: { sizeBytes: blob.size, format: extension },
-      });
-      pushToast(
-        `Downloaded ${preset.label} (${width}×${height}, ${formatBytes(blob.size)})`,
-        "success"
-      );
-    } catch (err) {
-      pushToast(
-        err instanceof Error
-          ? err.message
-          : `Failed to export ${preset.label} video`,
-        "error"
-      );
-    } finally {
-      setScalingPreset(null);
-      setScaleProgress(0);
-    }
-  }
+    pushToast(`Downloading ${choice.label} MP4 to your device`, "success");
 
-  function handleSendThumbnailToStudio(imageUrl: string, title: string) {
-    sessionStorage.setItem(
-      "omograb_studio_import",
-      JSON.stringify({ imageUrl, title })
-    );
-    pushToast("Opened in Creative Studio", "success");
-    router.push("/studio");
+    recordJob({
+      jobType: "media_import",
+      title: `Downloaded ${choice.label} MP4 from ${formatProviderName(result.provider)}`,
+      engine: result.provider,
+      status: "completed",
+      progress: 100,
+      inputParams: { quality: choice.key, url: result.sourceUrl },
+    }).catch(() => {});
+
+    setTimeout(() => {
+      setDownloadingQuality(null);
+    }, 1200);
   }
 
   const primaryStream = result?.downloadOptions?.[0]?.directUrl;
+  const hasDownloadableVideo = Boolean(
+    result?.downloadOptions && result.downloadOptions.length > 0
+  );
 
   return (
     <section className="brutal-panel p-4 sm:p-6 space-y-4">
@@ -181,7 +237,7 @@ export function SocialVideoDownloader() {
       </div>
 
       <p className="text-xs sm:text-sm text-[var(--ink-secondary)]">
-        Paste a public Twitter/X, Facebook, or Pinterest video link to download in 180p, 480p, 720p, 1080p, 2K, or 4K.
+        Paste a public Twitter/X, Facebook, or Pinterest video link to fetch and download directly to your phone or computer.
       </p>
 
       <form
@@ -193,7 +249,7 @@ export function SocialVideoDownloader() {
           required
           value={mediaUrl}
           onChange={(e) => setMediaUrl(e.target.value)}
-          placeholder="https://x.com/.../status/...  |  https://fb.watch/...  |  https://pinterest.com/pin/..."
+          placeholder="https://x.com/.../status/...  |  https://facebook.com/...  |  https://pinterest.com/pin/..."
           className="flex-1 min-h-[44px] px-3.5 bg-[var(--bg-surface)] border-2 border-[var(--border-color)] rounded-[4px] text-sm"
         />
         <Button type="submit" variant="primary" disabled={loading}>
@@ -256,83 +312,54 @@ export function SocialVideoDownloader() {
               </div>
             )}
 
-            {result.downloadOptions && result.downloadOptions.length > 0 && (
+            {hasDownloadableVideo && (
               <div className="space-y-3 pt-1">
-                <div>
-                  <div className="text-xs font-bold uppercase tracking-wide text-[var(--ink-secondary)] mb-2">
-                    Choose Resolution
-                  </div>
-                  <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
-                    {RESOLUTION_PRESETS.map((preset) => (
-                      <Button
-                        key={preset.key}
-                        size="sm"
-                        variant={
-                          preset.key === "1080p" || preset.key === "4k"
-                            ? "primary"
-                            : "secondary"
-                        }
-                        disabled={Boolean(scalingPreset)}
-                        onClick={() => handleResolutionDownload(preset)}
-                        className="tabular-nums-mono"
-                      >
-                        {preset.label}
-                      </Button>
-                    ))}
-                  </div>
-                </div>
+                <Button
+                  variant="primary"
+                  size="lg"
+                  fullWidth
+                  onClick={() => setShowQualityPicker((prev) => !prev)}
+                  aria-expanded={showQualityPicker}
+                >
+                  <DownloadIcon size={18} />
+                  <span>
+                    {showQualityPicker ? "Select Video Quality" : "Download"}
+                  </span>
+                </Button>
 
-                {scalingPreset && (
-                  <div className="p-3 bg-[var(--bg-surface)] border-2 border-[var(--border-color)] rounded-[4px] space-y-1.5">
-                    <div className="flex justify-between text-xs font-bold tabular-nums-mono">
-                      <span>Rendering {scalingPreset} video...</span>
-                      <span>{scaleProgress}%</span>
+                {showQualityPicker && (
+                  <div className="p-3.5 bg-[var(--bg-surface)] border-2 border-[var(--border-color)] rounded-[4px] space-y-2.5">
+                    <div className="text-xs font-bold uppercase tracking-wide text-[var(--ink-secondary)]">
+                      Choose Download Quality (MP4)
                     </div>
-                    <div className="h-2.5 bg-[var(--bg-subtle)] border border-[var(--border-color)]">
-                      <div
-                        className="h-full bg-[var(--accent-cobalt)]"
-                        style={{ width: `${scaleProgress}%` }}
-                      />
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                      {QUALITY_CHOICES.map((choice) => {
+                        const isDownloading = downloadingQuality === choice.key;
+                        return (
+                          <button
+                            key={choice.key}
+                            type="button"
+                            disabled={Boolean(downloadingQuality)}
+                            onClick={() => handleQualityDownload(choice)}
+                            className="brutal-btn bg-[var(--bg-canvas)] hover:bg-[var(--accent-lime)] text-[var(--ink-primary)] flex-col items-start justify-center px-3.5 py-2.5 text-left gap-0.5 disabled:opacity-60"
+                          >
+                            <span className="flex items-center gap-1.5 text-sm font-bold tabular-nums-mono">
+                              <DownloadIcon size={15} />
+                              <span>
+                                {isDownloading
+                                  ? "Starting..."
+                                  : choice.label}
+                              </span>
+                            </span>
+                            <span className="text-[11px] font-semibold text-[var(--ink-secondary)]">
+                              {choice.subtitle}
+                            </span>
+                          </button>
+                        );
+                      })}
                     </div>
                   </div>
                 )}
-
-                <div>
-                  <div className="text-xs font-bold uppercase tracking-wide text-[var(--ink-secondary)] mb-2">
-                    Original Source Streams
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    {result.downloadOptions.map((opt) => (
-                      <a
-                        key={opt.directUrl}
-                        href={opt.downloadUrl}
-                        download
-                        className="brutal-btn bg-[var(--bg-surface)] text-[var(--ink-primary)] no-underline text-xs"
-                      >
-                        <DownloadIcon size={14} />
-                        <span>{opt.label}</span>
-                      </a>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {result.thumbnailUrl && (
-              <div className="pt-1">
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() =>
-                    handleSendThumbnailToStudio(
-                      result.thumbnailUrl!,
-                      result.title
-                    )
-                  }
-                >
-                  <LayersIcon size={15} />
-                  <span>Edit Thumbnail in Studio</span>
-                </Button>
               </div>
             )}
           </div>

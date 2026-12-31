@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import Link from "next/link";
 import { CloseIcon } from "@/components/icons/Icons";
 import { Button } from "@/components/ui/Button";
 import { useToast } from "@/components/ui/ToastProvider";
@@ -55,9 +56,13 @@ export function AuthModal({
         pushToast("Signed in", "success");
         onClose();
       } else {
+        const redirectTo = `${window.location.origin}/auth/callback?next=/`;
         const { data, error: signUpErr } = await client.auth.signUp({
           email,
           password,
+          options: {
+            emailRedirectTo: redirectTo,
+          },
         });
         if (signUpErr) throw signUpErr;
         onAuthChange(data.user?.email ?? null);
@@ -199,6 +204,23 @@ export function AuthModal({
                   ? "Sign In"
                   : "Create Account"}
             </Button>
+
+            <div className="flex items-center justify-between text-xs pt-1">
+              <Link
+                href="/forgot-password"
+                onClick={onClose}
+                className="font-bold text-[var(--accent-cobalt)] hover:underline"
+              >
+                Forgot password?
+              </Link>
+              <Link
+                href={mode === "signin" ? "/signup" : "/login"}
+                onClick={onClose}
+                className="font-bold text-[var(--ink-primary)] underline"
+              >
+                {mode === "signin" ? "Full Sign Up Page" : "Full Sign In Page"}
+              </Link>
+            </div>
           </form>
         )}
       </div>
