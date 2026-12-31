@@ -3,11 +3,13 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   DownloadIcon,
+  FilmIcon,
   LayersIcon,
   PlusIcon,
   TrashIcon,
   UndoIcon,
 } from "@/components/icons/Icons";
+import { VideoTimelineEditor } from "@/components/studio/VideoTimelineEditor";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { useToast } from "@/components/ui/ToastProvider";
@@ -120,6 +122,7 @@ export function CreativeStudio() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const bgImgRef = useRef<HTMLImageElement | null>(null);
 
+  const [studioMode, setStudioMode] = useState<"video" | "graphic">("video");
   const [projectName, setProjectName] = useState("OMOGRAB Launch Cover");
   const [state, setState] = useState<StudioProjectState>(INITIAL_STATE);
   const [history, setHistory] = useState<StudioProjectState[]>([]);
@@ -140,6 +143,7 @@ export function CreativeStudio() {
       try {
         const parsed = JSON.parse(raw) as { imageUrl?: string; title?: string };
         if (parsed.imageUrl) {
+          setStudioMode("graphic");
           setState((prev) => ({
             ...prev,
             backgroundImageUrl: parsed.imageUrl!,
@@ -438,49 +442,71 @@ export function CreativeStudio() {
             Creative Studio
           </h1>
           <p className="text-sm sm:text-base text-[var(--ink-secondary)]">
-            Design thumbnails, reels covers, and social graphics with layers, filters, and full-res export.
+            Edit multi-track videos with timed overlays or design thumbnails and covers with full-res export.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <Button
-            variant="secondary"
+            variant={studioMode === "video" ? "primary" : "secondary"}
             size="sm"
-            disabled={history.length === 0}
-            onClick={handleUndo}
+            onClick={() => setStudioMode("video")}
           >
-            <UndoIcon size={15} />
-            <span>Undo</span>
+            <FilmIcon size={15} />
+            <span>Video Timeline</span>
           </Button>
           <Button
-            variant="secondary"
+            variant={studioMode === "graphic" ? "primary" : "secondary"}
             size="sm"
-            disabled={saving}
-            onClick={handleSaveProject}
+            onClick={() => setStudioMode("graphic")}
           >
-            <span>{saving ? "Saving..." : "Save Project"}</span>
+            <LayersIcon size={15} />
+            <span>Graphic Cover</span>
           </Button>
-          <Button
-            variant="primary"
-            size="sm"
-            onClick={() => handleExport("image/png")}
-          >
-            <DownloadIcon size={15} />
-            <span>Export PNG</span>
-          </Button>
-          <Button
-            variant="ink"
-            size="sm"
-            onClick={() => handleExport("image/webp")}
-          >
-            <DownloadIcon size={15} />
-            <span>WebP</span>
-          </Button>
+          {studioMode === "graphic" && (
+            <>
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={history.length === 0}
+                onClick={handleUndo}
+              >
+                <UndoIcon size={15} />
+                <span>Undo</span>
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={saving}
+                onClick={handleSaveProject}
+              >
+                <span>{saving ? "Saving..." : "Save Project"}</span>
+              </Button>
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() => handleExport("image/png")}
+              >
+                <DownloadIcon size={15} />
+                <span>Export PNG</span>
+              </Button>
+              <Button
+                variant="ink"
+                size="sm"
+                onClick={() => handleExport("image/webp")}
+              >
+                <DownloadIcon size={15} />
+                <span>WebP</span>
+              </Button>
+            </>
+          )}
         </div>
       </div>
 
-      {/* Main Responsive Workspace Grid */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+      {studioMode === "video" ? (
+        <VideoTimelineEditor />
+      ) : (
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
         {/* Canvas Stage */}
         <div className="xl:col-span-8 brutal-panel p-4 sm:p-5 space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -821,6 +847,7 @@ export function CreativeStudio() {
           )}
         </div>
       </div>
+      )}
     </div>
   );
 }

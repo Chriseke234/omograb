@@ -29,9 +29,9 @@ To enable cloud persistence, live catalog search, and AI semantic hook titling, 
 - **Environment Variable:** `YOUTUBE_API_KEY`
 - **Compliance Scope:** OMOGRAB intentionally uses official YouTube oEmbed / Data API v3 for metadata, thumbnails, and authorised embeds only. Unauthorised stream ripping is excluded by design.
 
-## 4. Google Gemini / OpenAI API (Optional — Local Acoustic RMS Engine Works Without Key)
+## 4. DeepSeek API (Optional — Local Highlight Detection Works Without Key)
 
 - **Environment Variables:**
-  - `GEMINI_API_KEY` (primary AI semantic engine via [aistudio.google.com](https://aistudio.google.com/app/apikey))
-  - `OPENAI_API_KEY` (optional alternative)
-- **Behavior:** When set, `/api/ai/analyze-clips` sends detected acoustic peak timestamps and optional transcript notes to Gemini to generate viral hook titles and captions. When omitted, the AI Clipping Lab runs transparently on the local Web Audio RMS engine.
+  - `DEEPSEEK_API_KEY` (get a key at [platform.deepseek.com/api_keys](https://platform.deepseek.com/api_keys))
+  - `DEEPSEEK_MODEL` (optional, defaults to `deepseek-chat`)
+- **Behavior:** When set, `/api/ai/analyze-clips` sends detected highlight timestamps and optional notes to DeepSeek to generate punchy clip titles and captions. When omitted, Auto Clipper runs locally without requiring any key.

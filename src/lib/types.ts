@@ -55,7 +55,7 @@ export interface ClipSegment {
   energyScore: number;
   captionText: string;
   focalX: number;
-  engineSource: "acoustic_local" | "gemini_ai" | "openai_ai";
+  engineSource: "acoustic_local" | "deepseek" | "gemini_ai" | "openai_ai";
 }
 
 export interface StudioLayer {

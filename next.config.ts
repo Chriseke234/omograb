@@ -30,7 +30,7 @@ const securityHeaders = [
       "font-src 'self' https://fonts.gstatic.com data:",
       "img-src 'self' data: blob: https://images.unsplash.com https://i.ytimg.com https://pbs.twimg.com https://*.pinimg.com https://*.fbcdn.net https://*.supabase.co",
       "media-src 'self' blob: data: https://video.twimg.com https://*.pinimg.com https://*.fbcdn.net https://*.supabase.co",
-      "connect-src 'self' blob: https://*.supabase.co wss://*.supabase.co https://api.unsplash.com https://images.unsplash.com https://www.youtube.com https://www.googleapis.com https://generativelanguage.googleapis.com https://api.openai.com",
+      "connect-src 'self' blob: https://*.supabase.co wss://*.supabase.co https://api.unsplash.com https://images.unsplash.com https://www.youtube.com https://www.googleapis.com https://api.deepseek.com",
       "frame-ancestors 'none'",
     ].join("; "),
   },
