@@ -10,6 +10,12 @@ import {
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { useToast } from "@/components/ui/ToastProvider";
+import { formatBytes, triggerBlobDownload } from "@/lib/media/format";
+import {
+  RESOLUTION_PRESETS,
+  transcodeVideoToResolution,
+  type ResolutionPreset,
+} from "@/lib/media/video-scaler";
 import { recordJob, resolveAuthorisedMedia } from "@/services/api";
 
 export interface VideoDownloadOption {
@@ -50,6 +56,8 @@ export function SocialVideoDownloader() {
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<ResolvedSocialMedia | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [scalingPreset, setScalingPreset] = useState<string | null>(null);
+  const [scaleProgress, setScaleProgress] = useState(0);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -86,6 +94,65 @@ export function SocialVideoDownloader() {
     }
   }
 
+  async function handleResolutionDownload(preset: ResolutionPreset) {
+    if (!result?.downloadOptions || result.downloadOptions.length === 0) return;
+
+    // If a native stream already matches this exact resolution, download directly
+    const exactNative = result.downloadOptions.find((opt) =>
+      opt.quality.toLowerCase().includes(preset.label.toLowerCase())
+    );
+    if (exactNative) {
+      window.location.href = exactNative.downloadUrl;
+      pushToast(`Downloading native ${preset.label} MP4`, "success");
+      return;
+    }
+
+    // Otherwise transcode & scale from the highest-quality native source stream
+    const bestSource = result.downloadOptions[0];
+    setScalingPreset(preset.label);
+    setScaleProgress(5);
+    try {
+      const { blob, width, height, extension } =
+        await transcodeVideoToResolution(
+          bestSource.downloadUrl,
+          preset,
+          setScaleProgress
+        );
+
+      const base =
+        result.title
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, "-")
+          .replace(/^-|-$/g, "")
+          .slice(0, 40) || "omograb-video";
+      triggerBlobDownload(blob, `${base}-${preset.key}.${extension}`);
+
+      await recordJob({
+        jobType: "video_trim",
+        title: `Exported ${preset.label} (${width}×${height}) from ${formatProviderName(result.provider)}`,
+        engine: "resolution_scaler",
+        status: "completed",
+        progress: 100,
+        inputParams: { resolution: preset.label, width, height },
+        outputResult: { sizeBytes: blob.size, format: extension },
+      });
+      pushToast(
+        `Downloaded ${preset.label} (${width}×${height}, ${formatBytes(blob.size)})`,
+        "success"
+      );
+    } catch (err) {
+      pushToast(
+        err instanceof Error
+          ? err.message
+          : `Failed to export ${preset.label} video`,
+        "error"
+      );
+    } finally {
+      setScalingPreset(null);
+      setScaleProgress(0);
+    }
+  }
+
   function handleSendThumbnailToStudio(imageUrl: string, title: string) {
     sessionStorage.setItem(
       "omograb_studio_import",
@@ -114,7 +181,7 @@ export function SocialVideoDownloader() {
       </div>
 
       <p className="text-xs sm:text-sm text-[var(--ink-secondary)]">
-        Paste a public Twitter/X, Facebook, or Pinterest video link to download MP4 directly, or paste a YouTube/Vimeo link to inspect its thumbnail.
+        Paste a public Twitter/X, Facebook, or Pinterest video link to download in 180p, 480p, 720p, 1080p, 2K, or 4K.
       </p>
 
       <form
@@ -165,7 +232,7 @@ export function SocialVideoDownloader() {
             )}
           </div>
 
-          <div className="md:col-span-7 space-y-3">
+          <div className="md:col-span-7 space-y-3.5">
             <div className="flex flex-wrap items-center gap-2">
               <Badge tone="cobalt">{formatProviderName(result.provider)}</Badge>
               {result.width && result.height && (
@@ -190,23 +257,64 @@ export function SocialVideoDownloader() {
             )}
 
             {result.downloadOptions && result.downloadOptions.length > 0 && (
-              <div className="flex flex-wrap gap-2 pt-1">
-                {result.downloadOptions.map((opt, idx) => (
-                  <a
-                    key={opt.directUrl}
-                    href={opt.downloadUrl}
-                    download
-                    className={[
-                      "brutal-btn no-underline text-xs sm:text-sm",
-                      idx === 0
-                        ? "bg-[var(--accent-lime)] text-[var(--ink-primary)]"
-                        : "bg-[var(--bg-surface)] text-[var(--ink-primary)]",
-                    ].join(" ")}
-                  >
-                    <DownloadIcon size={15} />
-                    <span>{opt.label}</span>
-                  </a>
-                ))}
+              <div className="space-y-3 pt-1">
+                <div>
+                  <div className="text-xs font-bold uppercase tracking-wide text-[var(--ink-secondary)] mb-2">
+                    Choose Resolution
+                  </div>
+                  <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
+                    {RESOLUTION_PRESETS.map((preset) => (
+                      <Button
+                        key={preset.key}
+                        size="sm"
+                        variant={
+                          preset.key === "1080p" || preset.key === "4k"
+                            ? "primary"
+                            : "secondary"
+                        }
+                        disabled={Boolean(scalingPreset)}
+                        onClick={() => handleResolutionDownload(preset)}
+                        className="tabular-nums-mono"
+                      >
+                        {preset.label}
+                      </Button>
+                    ))}
+                  </div>
+                </div>
+
+                {scalingPreset && (
+                  <div className="p-3 bg-[var(--bg-surface)] border-2 border-[var(--border-color)] rounded-[4px] space-y-1.5">
+                    <div className="flex justify-between text-xs font-bold tabular-nums-mono">
+                      <span>Rendering {scalingPreset} video...</span>
+                      <span>{scaleProgress}%</span>
+                    </div>
+                    <div className="h-2.5 bg-[var(--bg-subtle)] border border-[var(--border-color)]">
+                      <div
+                        className="h-full bg-[var(--accent-cobalt)]"
+                        style={{ width: `${scaleProgress}%` }}
+                      />
+                    </div>
+                  </div>
+                )}
+
+                <div>
+                  <div className="text-xs font-bold uppercase tracking-wide text-[var(--ink-secondary)] mb-2">
+                    Original Source Streams
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {result.downloadOptions.map((opt) => (
+                      <a
+                        key={opt.directUrl}
+                        href={opt.downloadUrl}
+                        download
+                        className="brutal-btn bg-[var(--bg-surface)] text-[var(--ink-primary)] no-underline text-xs"
+                      >
+                        <DownloadIcon size={14} />
+                        <span>{opt.label}</span>
+                      </a>
+                    ))}
+                  </div>
+                </div>
               </div>
             )}
 

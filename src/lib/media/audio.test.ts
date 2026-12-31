@@ -9,6 +9,7 @@ import {
   formatBytes,
   formatTimecode,
 } from "@/lib/media/format";
+import { computeScaledDimensions } from "@/lib/media/video-scaler";
 
 describe("Audio & Media Processing Engines", () => {
   it("encodes a valid 16-bit PCM RIFF/WAVE binary buffer", () => {
@@ -64,5 +65,15 @@ describe("Audio & Media Processing Engines", () => {
     expect(formatBytes(1536)).toBe("1.5 KB");
     expect(formatTimecode(65.4)).toBe("01:05.4");
     expect(computeAspectRatioLabel(1920, 1080)).toBe("16:9");
+  });
+
+  it("computes even-pixel 180p, 480p, 720p, 2K, and 4K dimensions preserving aspect ratio", () => {
+    expect(computeScaledDimensions(1920, 1080, 180)).toEqual({ width: 320, height: 180 });
+    expect(computeScaledDimensions(1920, 1080, 480)).toEqual({ width: 852, height: 480 });
+    expect(computeScaledDimensions(1920, 1080, 720)).toEqual({ width: 1280, height: 720 });
+    expect(computeScaledDimensions(1920, 1080, 1440)).toEqual({ width: 2560, height: 1440 });
+    expect(computeScaledDimensions(1920, 1080, 2160)).toEqual({ width: 3840, height: 2160 });
+    // Portrait 9:16
+    expect(computeScaledDimensions(1080, 1920, 720)).toEqual({ width: 720, height: 1280 });
   });
 });
