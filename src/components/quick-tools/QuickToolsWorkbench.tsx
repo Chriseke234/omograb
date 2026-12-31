@@ -37,10 +37,10 @@ export function QuickToolsWorkbench() {
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-5 border-b-2 border-[var(--border-color)]">
         <div className="space-y-1.5">
           <h1 className="text-2xl sm:text-3xl lg:text-4xl font-bold tracking-tight">
-            Quick Tools Workbench
+            Quick Tools
           </h1>
           <p className="text-sm sm:text-base text-[var(--ink-secondary)]">
-            Zero-friction media processing running directly in your browser, synced with your Supabase job ledger.
+            Convert images, trim videos, extract audio, and inspect media files in seconds.
           </p>
         </div>
 
@@ -50,7 +50,7 @@ export function QuickToolsWorkbench() {
             className="brutal-btn bg-[var(--bg-surface)] text-[var(--ink-primary)] no-underline text-xs sm:text-sm"
           >
             <ScissorsIcon size={16} />
-            <span>AI Clipping Lab</span>
+            <span>Auto Clipper</span>
           </Link>
           <Link
             href="/studio"

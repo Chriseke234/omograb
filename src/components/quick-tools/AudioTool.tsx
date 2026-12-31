@@ -215,7 +215,7 @@ export function AudioTool() {
                 ? "Decoding audio waveform..."
                 : "Drop an audio or video file to extract & trim"
             }
-            subtitle="MP3, WAV, OGG, M4A, or MP4/WebM video — exports lossless 16-bit PCM WAV"
+            subtitle="MP3, WAV, OGG, M4A, or MP4/WebM video — trim and export as WAV"
             onFileSelected={handleFileSelected}
           />
         ) : (
@@ -318,7 +318,7 @@ export function AudioTool() {
           onClick={handleExportWav}
         >
           <DownloadIcon size={18} />
-          <span>Export 16-bit PCM WAV</span>
+          <span>Export WAV</span>
         </Button>
       </div>
     </div>

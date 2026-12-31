@@ -153,7 +153,7 @@ export function ImageTool() {
           <Dropzone
             accept="image/*"
             title="Drop an image here or click to browse"
-            subtitle="PNG, JPEG, WebP, or AVIF — processed locally in your browser with instant byte comparison"
+            subtitle="PNG, JPEG, WebP, or AVIF — resize, crop, and compare before exporting"
             onFileSelected={handleSelectFile}
           />
         ) : (

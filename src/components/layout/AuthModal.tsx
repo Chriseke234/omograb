@@ -1,9 +1,8 @@
 "use client";
 
 import React, { useState } from "react";
-import { CloseIcon, ShieldIcon } from "@/components/icons/Icons";
+import { CloseIcon } from "@/components/icons/Icons";
 import { Button } from "@/components/ui/Button";
-import { Badge } from "@/components/ui/Badge";
 import { useToast } from "@/components/ui/ToastProvider";
 import {
   getSupabaseBrowserClient,
@@ -39,7 +38,7 @@ export function AuthModal({
     setError(null);
     const client = getSupabaseBrowserClient();
     if (!client) {
-      setError("Supabase credentials are not configured in .env.local.");
+      setError("Account sign-in is currently unavailable.");
       return;
     }
 
@@ -53,7 +52,7 @@ export function AuthModal({
           });
         if (signInErr) throw signInErr;
         onAuthChange(data.user?.email ?? null);
-        pushToast("Signed in to Supabase workspace", "success");
+        pushToast("Signed in", "success");
         onClose();
       } else {
         const { data, error: signUpErr } = await client.auth.signUp({
@@ -62,7 +61,7 @@ export function AuthModal({
         });
         if (signUpErr) throw signUpErr;
         onAuthChange(data.user?.email ?? null);
-        pushToast("Account created. Check email if confirmation is enabled.", "success");
+        pushToast("Account created. Check your inbox to confirm.", "success");
         onClose();
       }
     } catch (err) {
@@ -88,14 +87,14 @@ export function AuthModal({
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
       role="dialog"
       aria-modal="true"
-      aria-label="Workspace Account"
+      aria-label="Account"
     >
       <div className="brutal-panel animate-enter w-full max-w-md p-6">
         <div className="flex items-start justify-between gap-4 pb-4 border-b-2 border-[var(--border-color)]">
           <div>
-            <h2 className="text-xl font-bold">Workspace Account</h2>
+            <h2 className="text-xl font-bold">Account</h2>
             <p className="mt-1 text-sm text-[var(--ink-secondary)]">
-              Sync media library, processing jobs, and studio projects via Supabase.
+              Save your studio projects and export history across devices.
             </p>
           </div>
           <button
@@ -108,30 +107,9 @@ export function AuthModal({
           </button>
         </div>
 
-        <div className="mt-4 flex items-center justify-between gap-2">
-          <span className="text-xs font-bold uppercase tracking-wide text-[var(--ink-secondary)]">
-            Backend Status
-          </span>
-          {configured ? (
-            <Badge tone="mint">Supabase Connected</Badge>
-          ) : (
-            <Badge tone="amber">Local-First Mode</Badge>
-          )}
-        </div>
-
         {!configured ? (
-          <div className="mt-4 brutal-well p-4 text-sm text-[var(--ink-secondary)] space-y-2">
-            <div className="flex items-center gap-2 font-bold text-[var(--ink-primary)]">
-              <ShieldIcon size={16} />
-              <span>Supabase Keys Required for Cloud Sync</span>
-            </div>
-            <p className="text-xs leading-relaxed">
-              Add <code className="tabular-nums-mono font-bold">NEXT_PUBLIC_SUPABASE_URL</code> and{" "}
-              <code className="tabular-nums-mono font-bold">NEXT_PUBLIC_SUPABASE_ANON_KEY</code> to{" "}
-              <code className="tabular-nums-mono font-bold">.env.local</code> and run{" "}
-              <code className="tabular-nums-mono font-bold">supabase/migrations/001_initial_schema.sql</code>.
-              All Quick Tools, Local AI Clipping, and Creative Studio exports work immediately offline.
-            </p>
+          <div className="mt-4 brutal-well p-4 text-sm text-[var(--ink-secondary)]">
+            Account sync is not enabled on this deployment yet. All media tools work immediately without an account.
           </div>
         ) : userEmail ? (
           <div className="mt-5 space-y-4">
@@ -184,7 +162,7 @@ export function AuthModal({
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="you@chrisbuilds.dev"
+                placeholder="you@example.com"
                 className="w-full min-h-[42px] px-3 bg-[var(--bg-surface)] border-2 border-[var(--border-color)] rounded-[4px] text-sm"
               />
             </div>
@@ -216,7 +194,7 @@ export function AuthModal({
 
             <Button type="submit" variant="primary" fullWidth disabled={busy}>
               {busy
-                ? "Authenticating..."
+                ? "Please wait..."
                 : mode === "signin"
                   ? "Sign In"
                   : "Create Account"}

@@ -13,13 +13,9 @@ import {
   ScissorsIcon,
   UserIcon,
 } from "@/components/icons/Icons";
-import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { AuthModal } from "@/components/layout/AuthModal";
-import {
-  getSupabaseBrowserClient,
-  isSupabaseConfigured,
-} from "@/server/supabase/client";
+import { getSupabaseBrowserClient } from "@/server/supabase/client";
 
 interface NavItem {
   href: string;
@@ -32,13 +28,13 @@ const NAV_ITEMS: NavItem[] = [
   { href: "/", label: "Quick Tools", shortLabel: "Tools", icon: BoltIcon },
   {
     href: "/integrations",
-    label: "Authorised Media",
+    label: "Media Hub",
     shortLabel: "Media",
     icon: LinkPlugIcon,
   },
   {
     href: "/ai-clipper",
-    label: "AI Clipping Lab",
+    label: "Auto Clipper",
     shortLabel: "Clipper",
     icon: ScissorsIcon,
   },
@@ -50,8 +46,8 @@ const NAV_ITEMS: NavItem[] = [
   },
   {
     href: "/library",
-    label: "Jobs & Library",
-    shortLabel: "Jobs",
+    label: "History",
+    shortLabel: "History",
     icon: QueueIcon,
   },
 ];
@@ -61,7 +57,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [authOpen, setAuthOpen] = useState(false);
   const [userEmail, setUserEmail] = useState<string | null>(null);
-  const supabaseReady = isSupabaseConfigured();
 
   useEffect(() => {
     const client = getSupabaseBrowserClient();
@@ -121,15 +116,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           })}
         </nav>
 
-        <div className="p-4 border-t-2 border-[var(--border-color)] bg-[var(--bg-subtle)] space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-bold text-[var(--ink-secondary)]">
-              Backend
-            </span>
-            <Badge tone={supabaseReady ? "mint" : "amber"}>
-              {supabaseReady ? "Supabase" : "Local-First"}
-            </Badge>
-          </div>
+        <div className="p-4 border-t-2 border-[var(--border-color)] bg-[var(--bg-subtle)]">
           <Button
             variant="secondary"
             size="sm"
@@ -138,7 +125,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           >
             <UserIcon size={15} />
             <span className="truncate">
-              {userEmail ? userEmail : "Workspace Account"}
+              {userEmail ? userEmail : "Sign In"}
             </span>
           </Button>
         </div>
@@ -165,22 +152,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </Link>
         </div>
 
-        <div className="flex items-center gap-2">
-          <Badge tone={supabaseReady ? "mint" : "amber"} className="hidden xs:inline-flex">
-            {supabaseReady ? "Supabase" : "Local"}
-          </Badge>
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={() => setAuthOpen(true)}
-            aria-label="Workspace account"
-          >
-            <UserIcon size={15} />
-            <span className="hidden sm:inline">
-              {userEmail ? "Account" : "Sign In"}
-            </span>
-          </Button>
-        </div>
+        <Button
+          variant="secondary"
+          size="sm"
+          onClick={() => setAuthOpen(true)}
+          aria-label="Account"
+        >
+          <UserIcon size={15} />
+          <span className="hidden sm:inline">
+            {userEmail ? "Account" : "Sign In"}
+          </span>
+        </Button>
       </header>
 
       {/* Tablet Slide-Over Drawer */}
@@ -194,7 +176,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between pb-3 border-b-2 border-[var(--border-color)]">
-              <span className="font-bold text-base">OMOGRAB Navigation</span>
+              <span className="font-bold text-base">OMOGRAB</span>
               <button
                 type="button"
                 onClick={() => setDrawerOpen(false)}

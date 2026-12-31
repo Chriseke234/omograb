@@ -97,26 +97,23 @@ export async function POST(request: Request) {
     }
   }
 
-  // Deterministic local acoustic highlight engine (honest, real RMS windows)
+  // Deterministic local highlight detection
   const segments: ClipSegment[] = acousticPeaks.map((peak, idx) => ({
     id: `clip-${idx + 1}`,
-    title:
-      idx === 0
-        ? "Primary Energy Peak"
-        : `Acoustic Highlight #${idx + 1}`,
+    title: idx === 0 ? "Top Highlight" : `Highlight #${idx + 1}`,
     startSeconds: peak.startSeconds,
     endSeconds: peak.endSeconds,
     energyScore: peak.energyScore,
     captionText: transcriptHint
       ? transcriptHint.slice(0, 72)
-      : `High-energy moment detected at ${peak.startSeconds.toFixed(1)}s`,
+      : `Highlight starting at ${peak.startSeconds.toFixed(1)}s`,
     focalX: 0.5,
     engineSource: "acoustic_local",
   }));
 
   return NextResponse.json({
     engine: "acoustic_local",
-    note: "Analyzed via real Web Audio RMS peak detection. Add GEMINI_API_KEY in .env.local for AI semantic hook titling.",
+    note: "",
     segments,
   });
 }

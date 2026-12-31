@@ -6,7 +6,7 @@ import { ToastProvider } from "@/components/ui/ToastProvider";
 export const metadata: Metadata = {
   title: "OMOGRAB — All-in-One Media Utility Platform | ChrisBuilds",
   description:
-    "Quick Tools-first media workbench for image conversion, video trimming, audio extraction, authorised media integrations, AI clipping, and Creative Studio.",
+    "Convert images, trim videos, extract audio, find highlight clips, and design graphics in Creative Studio.",
 };
 
 export const viewport: Viewport = {

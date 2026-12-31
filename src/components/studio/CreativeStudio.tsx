@@ -438,7 +438,7 @@ export function CreativeStudio() {
             Creative Studio
           </h1>
           <p className="text-sm sm:text-base text-[var(--ink-secondary)]">
-            Multi-layer HTML5 Canvas compositor for thumbnails, reels covers, and social graphics with full-resolution export.
+            Design thumbnails, reels covers, and social graphics with layers, filters, and full-res export.
           </p>
         </div>
 
